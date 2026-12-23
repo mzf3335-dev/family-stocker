@@ -112,6 +112,7 @@ async function recognize(env, images) {
     body: JSON.stringify({
       model,
       temperature: 0,
+      max_tokens: 2000,
       messages: [{
         role: "user",
         content: [
@@ -121,10 +122,14 @@ async function recognize(env, images) {
       }],
     }),
   });
-  if (!res.ok) return { error: "ai_failed", status: 502 };
+  if (!res.ok) {
+    const detail = (await res.text().catch(() => "")).slice(0, 500);
+    return { error: "ai_failed", status: 502, detail: `upstream ${res.status}: ${detail}` };
+  }
   const data = await res.json().catch(() => null);
-  const text = data?.choices?.[0]?.message?.content || "";
-  return { result: parseRecognition(text) };
+  const msg = data?.choices?.[0]?.message || {};
+  const text = msg.content || msg.reasoning_content || "";
+  return { result: parseRecognition(text), detail: text.slice(0, 500) };
 }
 
 export default {
@@ -150,6 +155,17 @@ export default {
           expiring: expiringWithin(items, today, 21),
           groups: groupByReminderWindow(items, today, settings.reminder_days),
         });
+      }
+
+      // --- Owner-only recognition test (diagnostics, no family session) ---
+      if (path === "/api/owner/recognize-test" && req.method === "POST") {
+        const secret = req.headers.get("X-Owner-Secret") || "";
+        if (!env.OWNER_SECRET || !timingSafeEqual(secret, env.OWNER_SECRET)) {
+          return json(env, { error: "unauthorized" }, 401);
+        }
+        const { images } = await body(req);
+        const out = await recognize(env, images);
+        return json(env, { model: env.OPENCODE_MODEL || null, ...out }, out.error ? out.status : 200);
       }
 
       // --- Setup / unlock ---
@@ -242,7 +258,7 @@ export default {
       if (path === "/api/recognize" && req.method === "POST") {
         const { images } = await body(req);
         const out = await recognize(env, images);
-        if (out.error) return json(env, { error: out.error }, out.status);
+        if (out.error) return json(env, { error: out.error, detail: out.detail || null }, out.status);
         return json(env, out.result);
       }
 

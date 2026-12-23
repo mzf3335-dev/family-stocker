@@ -69,11 +69,29 @@ async function reminderSettings(db) {
   };
 }
 
+let photoColsReady = null;
+async function ensurePhotoColumns(db) {
+  if (!photoColsReady) {
+    photoColsReady = (async () => {
+      try { await db.prepare("ALTER TABLE items ADD COLUMN photos TEXT").run(); } catch {}
+    })();
+  }
+  return photoColsReady;
+}
+function sanitizePhotos(input) {
+  if (!Array.isArray(input)) return null;
+  return input.filter((u) => typeof u === "string" && u.startsWith("data:image/") && u.length < 1500000).slice(0, 2);
+}
 async function listItems(db) {
+  await ensurePhotoColumns(db);
   const { results } = await db.prepare(
-    "SELECT id, name_zh, name_en, expiry, finished, created_at, updated_at FROM items ORDER BY expiry ASC, id ASC"
+    "SELECT id, name_zh, name_en, expiry, finished, photos, created_at, updated_at FROM items ORDER BY expiry ASC, id ASC"
   ).all();
-  return results.map((r) => ({ ...r, finished: !!r.finished }));
+  return results.map((r) => {
+    let photos = [];
+    try { photos = JSON.parse(r.photos || "[]"); } catch {}
+    return { ...r, finished: !!r.finished, photos: Array.isArray(photos) ? photos : [] };
+  });
 }
 
 function validateItem(input) {
@@ -321,12 +339,14 @@ export default {
         return json(env, { items: await listItems(db), today: todayHK() });
       }
       if (path === "/api/items" && req.method === "POST") {
-        const v = validateItem(await body(req));
+        const input = await body(req);
+        const v = validateItem(input);
         if (v.error) return json(env, { error: v.error }, 400);
+        await ensurePhotoColumns(db);
         const now = new Date().toISOString();
         const r = await db.prepare(
-          "INSERT INTO items (name_zh, name_en, expiry, finished, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?)"
-        ).bind(v.name_zh, v.name_en, v.expiry, now, now).run();
+          "INSERT INTO items (name_zh, name_en, expiry, finished, photos, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?, ?)"
+        ).bind(v.name_zh, v.name_en, v.expiry, JSON.stringify(sanitizePhotos(input.photos) || []), now, now).run();
         return json(env, { id: r.meta.last_row_id }, 201);
       }
       const itemMatch = path.match(/^\/api\/items\/(\d+)(\/finished)?$/);
@@ -339,11 +359,20 @@ export default {
           return json(env, { ok: true });
         }
         if (req.method === "PUT") {
-          const v = validateItem(await body(req));
+          const input = await body(req);
+          const v = validateItem(input);
           if (v.error) return json(env, { error: v.error }, 400);
-          await db.prepare(
-            "UPDATE items SET name_zh = ?, name_en = ?, expiry = ?, updated_at = ? WHERE id = ?"
-          ).bind(v.name_zh, v.name_en, v.expiry, new Date().toISOString(), id).run();
+          await ensurePhotoColumns(db);
+          const photos = sanitizePhotos(input.photos);
+          if (photos) {
+            await db.prepare(
+              "UPDATE items SET name_zh = ?, name_en = ?, expiry = ?, photos = ?, updated_at = ? WHERE id = ?"
+            ).bind(v.name_zh, v.name_en, v.expiry, JSON.stringify(photos), new Date().toISOString(), id).run();
+          } else {
+            await db.prepare(
+              "UPDATE items SET name_zh = ?, name_en = ?, expiry = ?, updated_at = ? WHERE id = ?"
+            ).bind(v.name_zh, v.name_en, v.expiry, new Date().toISOString(), id).run();
+          }
           return json(env, { ok: true });
         }
         if (req.method === "DELETE") {

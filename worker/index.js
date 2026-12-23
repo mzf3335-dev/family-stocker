@@ -75,6 +75,7 @@ async function ensurePhotoColumns(db) {
     photoColsReady = (async () => {
       try { await db.prepare("ALTER TABLE items ADD COLUMN photos TEXT").run(); } catch {}
       try { await db.prepare("ALTER TABLE items ADD COLUMN quantity INTEGER NOT NULL DEFAULT 1").run(); } catch {}
+      try { await db.prepare("ALTER TABLE items ADD COLUMN date_type TEXT NOT NULL DEFAULT 'expiry'").run(); } catch {}
     })();
   }
   return photoColsReady;
@@ -86,7 +87,7 @@ function sanitizePhotos(input) {
 async function listItems(db) {
   await ensurePhotoColumns(db);
   const { results } = await db.prepare(
-    "SELECT id, name_zh, name_en, expiry, finished, photos, quantity, created_at, updated_at FROM items ORDER BY expiry ASC, id ASC"
+    "SELECT id, name_zh, name_en, expiry, finished, photos, quantity, date_type, created_at, updated_at FROM items ORDER BY expiry ASC, id ASC"
   ).all();
   return results.map((r) => {
     let photos = [];
@@ -104,7 +105,8 @@ function validateItem(input) {
   let quantity = parseInt(input.quantity, 10);
   if (!Number.isFinite(quantity) || quantity < 1) quantity = 1;
   if (quantity > 9999) quantity = 9999;
-  return { name_zh, name_en, expiry, quantity };
+  const date_type = input.date_type === "best_before" ? "best_before" : "expiry";
+  return { name_zh, name_en, expiry, quantity, date_type };
 }
 
 async function recognizeGemini(env, images, prompt) {
@@ -149,7 +151,7 @@ async function recognizeWorkersAI(env, images, prompt) {
     "@cf/meta/llama-3.2-11b-vision-instruct",
   ];
   const attempts = [];
-  const merged = { name_zh: null, name_en: null, expiry: null };
+  const merged = { name_zh: null, name_en: null, expiry: null, date_type: "expiry" };
   let modelUsed = null;
   for (const model of models) {
     await Promise.all(images.map(async (url) => {
@@ -350,8 +352,8 @@ export default {
         await ensurePhotoColumns(db);
         const now = new Date().toISOString();
         const r = await db.prepare(
-          "INSERT INTO items (name_zh, name_en, expiry, finished, photos, quantity, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?, ?, ?)"
-        ).bind(v.name_zh, v.name_en, v.expiry, JSON.stringify(sanitizePhotos(input.photos) || []), v.quantity, now, now).run();
+          "INSERT INTO items (name_zh, name_en, expiry, finished, photos, quantity, date_type, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?, ?, ?)"
+        ).bind(v.name_zh, v.name_en, v.expiry, JSON.stringify(sanitizePhotos(input.photos) || []), v.quantity, v.date_type, now, now).run();
         return json(env, { id: r.meta.last_row_id }, 201);
       }
       const itemMatch = path.match(/^\/api\/items\/(\d+)(\/finished)?$/);
@@ -371,12 +373,12 @@ export default {
           const photos = sanitizePhotos(input.photos);
           if (photos) {
             await db.prepare(
-              "UPDATE items SET name_zh = ?, name_en = ?, expiry = ?, photos = ?, quantity = ?, updated_at = ? WHERE id = ?"
-            ).bind(v.name_zh, v.name_en, v.expiry, JSON.stringify(photos), v.quantity, new Date().toISOString(), id).run();
+              "UPDATE items SET name_zh = ?, name_en = ?, expiry = ?, photos = ?, quantity = ?, date_type = ?, updated_at = ? WHERE id = ?"
+            ).bind(v.name_zh, v.name_en, v.expiry, JSON.stringify(photos), v.quantity, v.date_type, new Date().toISOString(), id).run();
           } else {
             await db.prepare(
-              "UPDATE items SET name_zh = ?, name_en = ?, expiry = ?, quantity = ?, updated_at = ? WHERE id = ?"
-            ).bind(v.name_zh, v.name_en, v.expiry, v.quantity, new Date().toISOString(), id).run();
+              "UPDATE items SET name_zh = ?, name_en = ?, expiry = ?, quantity = ?, date_type = ?, updated_at = ? WHERE id = ?"
+            ).bind(v.name_zh, v.name_en, v.expiry, v.quantity, v.date_type, new Date().toISOString(), id).run();
           }
           return json(env, { ok: true });
         }

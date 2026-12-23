@@ -130,17 +130,17 @@ function itemCard(item, withActions) {
   const thumb = item.photos && item.photos[0]
     ? `<img class="thumb" data-thumb="${item.id}" src="${item.photos[0]}" alt="">` : "";
   return `<div class="card item${item.finished ? " finished" : ""}" data-card="${item.id}">
-    ${thumb}
-    <div class="grow">
+    <div class="item-main">
       <div class="name">${esc(primary)}</div>
       ${secondary ? `<div class="sub">${esc(secondary)}</div>` : ""}
       <div class="sub">${esc(item.expiry)} ${expiryBadge(item)}</div>
+      ${withActions ? `<div class="row item-actions">
+        <button class="small" data-fin="${item.id}">${esc(item.finished ? t().restoreBtn : t().finishedBtn)}</button>
+        <button class="small" data-edit="${item.id}">${esc(t().editBtn)}</button>
+        <button class="small" data-del="${item.id}">${esc(t().deleteBtn)}</button>
+      </div>` : ""}
     </div>
-    ${withActions ? `<div class="row">
-      <button class="small" data-fin="${item.id}">${esc(item.finished ? t().restoreBtn : t().finishedBtn)}</button>
-      <button class="small" data-edit="${item.id}">${esc(t().editBtn)}</button>
-      <button class="small" data-del="${item.id}">${esc(t().deleteBtn)}</button>
-    </div>` : ""}
+    ${thumb}
   </div>`;
 }
 
@@ -275,6 +275,59 @@ function renderInventory() {
   document.getElementById("adminEntry").onclick = async () => { view = "admin"; await loadAdmin(); };
 }
 
+/* ---------- In-page camera: shoot up to 2 photos without leaving ---------- */
+async function openCamera() {
+  if (photoDataUrls.length >= 2) return;
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "environment" }, audio: false,
+    });
+  } catch {
+    document.getElementById("cameraInput")?.click();
+    return;
+  }
+  const box = document.createElement("div");
+  box.className = "camera-box";
+  box.innerHTML = `
+    <video autoplay playsinline muted></video>
+    <div class="camera-thumbs"></div>
+    <div class="camera-bar">
+      <button id="camClose" type="button">✕</button>
+      <button id="camShoot" class="primary" type="button">📷 ${photoDataUrls.length}/2</button>
+      <button id="camDone" type="button">✓</button>
+    </div>`;
+  document.body.appendChild(box);
+  const video = box.querySelector("video");
+  video.srcObject = stream;
+  const thumbs = box.querySelector(".camera-thumbs");
+  const shootBtn = box.querySelector("#camShoot");
+  const refresh = () => {
+    thumbs.innerHTML = photoDataUrls.map((u) => `<img src="${u}" alt="">`).join("");
+    shootBtn.textContent = `📷 ${photoDataUrls.length}/2`;
+    shootBtn.disabled = photoDataUrls.length >= 2;
+  };
+  refresh();
+  const close = () => {
+    stream.getTracks().forEach((tr) => tr.stop());
+    box.remove();
+    keepFormValues(); renderForm();
+  };
+  box.querySelector("#camClose").onclick = close;
+  box.querySelector("#camDone").onclick = close;
+  shootBtn.onclick = () => {
+    if (photoDataUrls.length >= 2 || !video.videoWidth) return;
+    const scale = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(video.videoWidth * scale);
+    canvas.height = Math.round(video.videoHeight * scale);
+    canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+    photoDataUrls.push(canvas.toDataURL("image/jpeg", 0.85));
+    refresh();
+    if (photoDataUrls.length >= 2) setTimeout(close, 600);
+  };
+}
+
 /* ---------- Add / edit form with photo recognition ---------- */
 function renderForm() {
   const v = editing || { name_zh: "", name_en: "", expiry: "" };
@@ -306,12 +359,8 @@ function renderForm() {
     for (const f of files) photoDataUrls.push(await shrinkImage(f));
     photoDataUrls = photoDataUrls.filter(Boolean).slice(0, 2);
     keepFormValues(); renderForm();
-    // Keep shooting: reopen camera for the second photo automatically.
-    if (fromCamera && files.length && photoDataUrls.length < 2) {
-      setTimeout(() => document.getElementById("cameraInput")?.click(), 350);
-    }
   };
-  document.getElementById("takePhotoBtn").onclick = () => document.getElementById("cameraInput").click();
+  document.getElementById("takePhotoBtn").onclick = () => openCamera();
   document.getElementById("uploadPhotoBtn").onclick = () => document.getElementById("uploadInput").click();
   document.getElementById("cameraInput").onchange = (e) => addPhotos(e, true);
   document.getElementById("uploadInput").onchange = (e) => addPhotos(e, false);

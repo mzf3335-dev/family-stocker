@@ -389,7 +389,15 @@ export default {
       }
 
       if (path === "/api/settings" && req.method === "GET") {
-        return json(env, await reminderSettings(db));
+        const base = await reminderSettings(db);
+        const usage = JSON.parse((await getSetting(db, "recog_usage")) || "{}");
+        const utcToday = new Date().toISOString().slice(0, 10);
+        return json(env, { ...base, ai_usage: {
+          date: utcToday,
+          recognitions_today: usage.date === utcToday ? (usage.count || 0) : 0,
+          free_neurons_per_day: 10000,
+          resets: "00:00 UTC (08:00 HKT)",
+        }});
       }
       if (path === "/api/settings" && req.method === "PUT") {
         const input = await body(req);
@@ -412,6 +420,12 @@ export default {
 
       if (path === "/api/recognize" && req.method === "POST") {
         const { images } = await body(req);
+        try {
+          const usage = JSON.parse((await getSetting(db, "recog_usage")) || "{}");
+          const utcToday = new Date().toISOString().slice(0, 10);
+          const count = (usage.date === utcToday ? (usage.count || 0) : 0) + 1;
+          await setSetting(db, "recog_usage", JSON.stringify({ date: utcToday, count }));
+        } catch {}
         const out = await recognize(env, images);
         if (out.error) return json(env, { error: out.error, detail: out.detail || null }, out.status);
         return json(env, out.result);

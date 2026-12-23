@@ -72,3 +72,22 @@ nav.bottom button { flex: 1; padding: 13px; font-weight: 600; }
 .btn-edit { background:#ffb300; color:#4e342e; }
 .btn-del { background:#ffcdd2; color:#b71c1c; }
 nav.bottom button.btn-add { background:#1a237e; border-color:#1a237e; color:#fff; font-size:18px; }
+/* Softer unified palette */
+body { background:#f4f6f3; }
+.card { border:none; box-shadow:0 2px 10px rgba(30,50,40,.07); border-radius:18px; padding:16px; }
+.big-btn { font-size:16px; padding:14px 12px; border-radius:14px; white-space:nowrap; }
+.btn-camera { background:#e3f0e8; color:#1b5e3b; }
+.btn-upload { background:#e8eef7; color:#274b73; }
+.btn-recognize { background:#14532d; color:#fff; font-size:17px; }
+.btn-recognize:disabled { background:#b9c4bb; }
+.btn-save { background:#0a7d42; color:#fff; }
+.btn-cancel { background:#eef0ee; color:#555; }
+.mid-btn { padding:9px 18px; font-size:15px; }
+.btn-edit { background:#f3ead3; color:#7a5b12; }
+.btn-del { background:#fbe9e7; color:#b3261e; }
+nav.bottom button.btn-add { background:#14532d; border-color:#14532d; font-size:17px; border-radius:14px; }
+.fin-btn { background:#e3f0e8; color:#1b5e3b; border:1.5px solid #0a7d42; padding:13px; font-size:16px; }
+.fin-btn.restore { background:#fbe9e7; color:#b3261e; border-color:#e57373; }
+input, select { border-color:#dde3dd; border-radius:12px; }
+.search { border-radius:14px; }
+.badge { background:#e3f0e8; }

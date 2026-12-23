@@ -27,7 +27,7 @@ const STRINGS = {
     emptyList: "冇物品", loading: "載入緊…", loadFail: "載入失敗，請檢查網絡再試。",
     expired: "已過期", expiresToday: "今日到期", daysLeft: (n) => `仲有${n}日`,
     admin: "管理員", reminders: "提醒中心", settings: "設定", exitAdmin: "返回存貨",
-    reminderWindows: "到期前幾多日提醒", dailyTime: "每日提醒時間",
+    reminderWindows: "到期前幾多日提醒", aiUsage: (n) => `AI 識別：今日已用 ${n} 次（免費額度每日 10,000 neurons，香港時間朝早 8 點重置；每次識別約用幾百 neurons）`, dailyTime: "每日提醒時間",
     windowLabel: (d) => (d === 0 ? "到期當日" : `到期前${d}日`),
     noReminders: "冇即將到期嘅物品", saved: "已儲存",
     passcodeNote: "家庭密碼由管理員預設，唔可以喺 app 入面更改。",
@@ -53,7 +53,7 @@ const STRINGS = {
     emptyList: "No items", loading: "Loading…", loadFail: "Failed to load. Check your connection and retry.",
     expired: "Expired", expiresToday: "Expires today", daysLeft: (n) => `${n} days left`,
     admin: "Admin", reminders: "Reminders", settings: "Settings", exitAdmin: "Back to inventory",
-    reminderWindows: "Remind me before expiry", dailyTime: "Daily reminder time",
+    reminderWindows: "Remind me before expiry", aiUsage: (n) => `AI recognition: ${n} uses today (free quota 10,000 neurons/day, resets 08:00 HKT; each use is a few hundred neurons)`, dailyTime: "Daily reminder time",
     windowLabel: (d) => (d === 0 ? "On expiry day" : `${d} days before`),
     noReminders: "Nothing expiring soon", saved: "Saved",
     passcodeNote: "The family passcode is preset by the admin and cannot be changed inside the app.",
@@ -480,6 +480,7 @@ function renderAdmin() {
       <div class="msg" id="setMsg"></div>
       <button class="primary" id="saveSettings">${esc(t().saveBtn)}</button>
       <p class="msg">${esc(t().passcodeNote)}</p>
+      <p class="msg">${settings && settings.ai_usage ? esc(t().aiUsage(settings.ai_usage.recognitions_today)) : ""}</p>
     </div>
     <nav class="bottom"><div class="inner">
       <button id="exitAdmin">${esc(t().exitAdmin)}</button>

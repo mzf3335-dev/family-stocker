@@ -96,13 +96,20 @@ async function recognize(env, images) {
     }
   }
   const base = (env.OPENCODE_BASE_URL || "https://opencode.ai/zen/v1").replace(/\/$/, "");
-  const model = env.OPENCODE_MODEL || "mimo-v2.5-free";
+  const primary = env.OPENCODE_MODEL || "deepseek-v4.1-flash-free";
+  // Free models share a usage limit; fall back to other free vision models.
+  const models = [...new Set([primary,
+    "deepseek-v4.1-flash-free", "mimo-v2.6-flash-free",
+    "nemotron-3.5-super-vl-free", "mimo-v2.5-free", "qwen3.6-plus-free",
+  ])];
   const prompt =
     "Look at the product packaging photo(s). Reply with ONLY a JSON object, no other text: " +
     '{"name_zh": string|null, "name_en": string|null, "expiry": "yyyy-MM-dd"|null}. ' +
     "name_zh is the product name in Traditional Chinese if printed, name_en in English if printed. " +
     "expiry is the expiry/best-before date printed on the package, converted to yyyy-MM-dd. " +
     "If a field is not clearly readable, use null. Never guess or invent a name or date.";
+  let lastDetail = "";
+  for (const model of models) {
   const res = await fetch(base + "/chat/completions", {
     method: "POST",
     headers: {
@@ -124,13 +131,20 @@ async function recognize(env, images) {
     }),
   });
   if (!res.ok) {
-    const detail = (await res.text().catch(() => "")).slice(0, 500);
-    return { error: "ai_failed", status: 502, detail: `upstream ${res.status}: ${detail}` };
+    const detail = (await res.text().catch(() => "")).slice(0, 300);
+    lastDetail = `${model} upstream ${res.status}: ${detail}`;
+    continue;
   }
   const data = await res.json().catch(() => null);
   const msg = data?.choices?.[0]?.message || {};
   const text = msg.content || msg.reasoning_content || "";
-  return { result: parseRecognition(text), detail: text.slice(0, 500) };
+  const result = parseRecognition(text);
+  if (result.name_zh || result.name_en || result.expiry) {
+    return { result, detail: text.slice(0, 500), model_used: model };
+  }
+  lastDetail = `${model} returned no readable fields: ${text.slice(0, 200)}`;
+  }
+  return { error: "ai_failed", status: 502, detail: lastDetail };
 }
 
 export default {

@@ -1,0 +1,396 @@
+"use strict";
+/* Family Stocker frontend. Static, no build step. Talks to the Worker API
+   whose base URL is set in config.js (window.FAMILY_STOCKER_API). */
+
+const API = (window.FAMILY_STOCKER_API || "").replace(/\/$/, "");
+
+/* ---------- Unified language dictionary: every UI string lives here. ---------- */
+const STRINGS = {
+  zh: {
+    appTitle: "家居存貨", tagline: "一家人共用", langToggle: "English",
+    setupTitle: "設定家庭密碼", setupHint: "第一次使用，請設定一個家人共用嘅密碼。之後唔可以喺 app 入面更改。",
+    unlockTitle: "輸入家庭密碼", passcode: "家庭密碼", confirmPasscode: "再輸入一次",
+    setupBtn: "設定並進入", unlockBtn: "進入",
+    passcodeMismatch: "兩次密碼唔一致", passcodeTooShort: "密碼最少4個字元", wrongPasscode: "密碼唔啱",
+    inventory: "存貨", addItem: "新增物品", editItem: "修改物品",
+    searchPh: "搜尋物品…", filter: "篩選", all: "全部", nonFinished: "未完成", finished: "已完成",
+    finishedBtn: "已完成", restoreBtn: "還原", editBtn: "修改", deleteBtn: "刪除",
+    deleteConfirm: "確定刪除呢件物品？",
+    nameZh: "中文名稱", nameEn: "英文名稱", expiry: "到期日",
+    saveBtn: "儲存", cancelBtn: "取消", backBtn: "返回",
+    photoLabel: "影相或上傳圖片（1–2張）", recognizeBtn: "識別", recognizing: "識別緊…",
+    recognizeFail: "識別唔到，請人手入名稱同到期日。",
+    recognizePartial: "識別到部分資料，請檢查同補返。",
+    manualHint: "亦可以直接人手入下面資料。",
+    nameRequired: "請入中文或英文名稱", expiryInvalid: "到期日要用 yyyy-MM-dd 格式",
+    emptyList: "冇物品", loading: "載入緊…", loadFail: "載入失敗，請檢查網絡再試。",
+    expired: "已過期", expiresToday: "今日到期", daysLeft: (n) => `仲有${n}日`,
+    admin: "管理員", reminders: "提醒中心", settings: "設定", exitAdmin: "返回存貨",
+    reminderWindows: "到期前幾多日提醒", dailyTime: "每日提醒時間",
+    windowLabel: (d) => (d === 0 ? "到期當日" : `到期前${d}日`),
+    noReminders: "冇即將到期嘅物品", saved: "已儲存",
+    passcodeNote: "家庭密碼由管理員預設，唔可以喺 app 入面更改。",
+  },
+  en: {
+    appTitle: "Family Stocker", tagline: "Shared by the whole family", langToggle: "繁體中文",
+    setupTitle: "Set the family passcode", setupHint: "First time here: set a passcode the whole family shares. It cannot be changed inside the app later.",
+    unlockTitle: "Enter the family passcode", passcode: "Family passcode", confirmPasscode: "Enter it again",
+    setupBtn: "Set and enter", unlockBtn: "Enter",
+    passcodeMismatch: "The two passcodes do not match", passcodeTooShort: "Passcode must be at least 4 characters", wrongPasscode: "Wrong passcode",
+    inventory: "Inventory", addItem: "Add item", editItem: "Edit item",
+    searchPh: "Search items…", filter: "Filter", all: "All", nonFinished: "Non-finished", finished: "Finished",
+    finishedBtn: "Finished", restoreBtn: "Restore", editBtn: "Edit", deleteBtn: "Delete",
+    deleteConfirm: "Delete this item?",
+    nameZh: "Chinese name", nameEn: "English name", expiry: "Expiry date",
+    saveBtn: "Save", cancelBtn: "Cancel", backBtn: "Back",
+    photoLabel: "Take or upload photos (1–2)", recognizeBtn: "Recognize", recognizing: "Recognizing…",
+    recognizeFail: "Could not recognize. Please type the name and expiry date.",
+    recognizePartial: "Partly recognized. Please check and fill in the rest.",
+    manualHint: "Or just type the details below.",
+    nameRequired: "Enter a Chinese or English name", expiryInvalid: "Expiry date must be yyyy-MM-dd",
+    emptyList: "No items", loading: "Loading…", loadFail: "Failed to load. Check your connection and retry.",
+    expired: "Expired", expiresToday: "Expires today", daysLeft: (n) => `${n} days left`,
+    admin: "Admin", reminders: "Reminders", settings: "Settings", exitAdmin: "Back to inventory",
+    reminderWindows: "Remind me before expiry", dailyTime: "Daily reminder time",
+    windowLabel: (d) => (d === 0 ? "On expiry day" : `${d} days before`),
+    noReminders: "Nothing expiring soon", saved: "Saved",
+    passcodeNote: "The family passcode is preset by the admin and cannot be changed inside the app.",
+  },
+};
+
+let lang = localStorage.getItem("fs_lang") || "zh";
+const t = () => STRINGS[lang];
+let token = localStorage.getItem("fs_token") || "";
+let view = "inventory"; // inventory | form | admin
+let items = [];
+let todayStr = new Date().toISOString().slice(0, 10);
+let filterMode = "nonFinished";
+let filtersOpen = false;
+let searchText = "";
+let editing = null; // item being edited, or null for add
+let photoDataUrls = [];
+let formMsg = "";
+let settings = null;
+let reminderGroups = null;
+
+const $app = document.getElementById("app");
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+async function api(path, options = {}) {
+  const res = await fetch(API + path, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: "Bearer " + token } : {}),
+      ...(options.headers || {}),
+    },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && path !== "/api/unlock") {
+    token = ""; localStorage.removeItem("fs_token"); renderLock();
+  }
+  return { ok: res.ok, status: res.status, data };
+}
+
+function setLang(next) {
+  lang = next;
+  localStorage.setItem("fs_lang", lang);
+  document.documentElement.lang = lang === "zh" ? "zh-Hant" : "en";
+  document.title = t().appTitle;
+  render();
+}
+function langButton() {
+  return `<button class="small" id="langBtn">${esc(t().langToggle)}</button>`;
+}
+function bindLang() {
+  const b = document.getElementById("langBtn");
+  if (b) b.onclick = () => setLang(lang === "zh" ? "en" : "zh");
+}
+
+function daysLeft(expiry) {
+  return Math.round((Date.parse(expiry + "T00:00:00Z") - Date.parse(todayStr + "T00:00:00Z")) / 86400000);
+}
+function expiryBadge(item) {
+  if (item.finished) return `<span class="badge">${esc(t().finished)}</span>`;
+  const d = daysLeft(item.expiry);
+  if (d < 0) return `<span class="badge over">${esc(t().expired)}</span>`;
+  if (d === 0) return `<span class="badge soon">${esc(t().expiresToday)}</span>`;
+  return `<span class="badge${d <= 7 ? " soon" : ""}">${esc(t().daysLeft(d))}</span>`;
+}
+function itemNames(item) {
+  const primary = lang === "zh" ? (item.name_zh || item.name_en) : (item.name_en || item.name_zh);
+  const secondary = lang === "zh" ? item.name_en : item.name_zh;
+  return { primary, secondary: secondary && secondary !== primary ? secondary : "" };
+}
+function itemCard(item, withActions) {
+  const { primary, secondary } = itemNames(item);
+  return `<div class="card item${item.finished ? " finished" : ""}">
+    <div class="grow">
+      <div class="name">${esc(primary)}</div>
+      ${secondary ? `<div class="sub">${esc(secondary)}</div>` : ""}
+      <div class="sub">${esc(item.expiry)} ${expiryBadge(item)}</div>
+    </div>
+    ${withActions ? `<div class="row">
+      <button class="small" data-fin="${item.id}">${esc(item.finished ? t().restoreBtn : t().finishedBtn)}</button>
+      <button class="small" data-edit="${item.id}">${esc(t().editBtn)}</button>
+      <button class="small" data-del="${item.id}">${esc(t().deleteBtn)}</button>
+    </div>` : ""}
+  </div>`;
+}
+
+/* ---------- Lock / setup ---------- */
+async function renderLock() {
+  const { data } = await api("/api/status").catch(() => ({ data: {} }));
+  const isSetup = !data.setup;
+  $app.innerHTML = `<div class="lock">
+    <div class="lang">${langButton()}</div>
+    <h1>${esc(t().appTitle)}</h1>
+    <p>${esc(t().tagline)}</p>
+    <h2>${esc(isSetup ? t().setupTitle : t().unlockTitle)}</h2>
+    ${isSetup ? `<p>${esc(t().setupHint)}</p>` : ""}
+    <label>${esc(t().passcode)}</label>
+    <input id="pass1" type="password" autocomplete="current-password">
+    ${isSetup ? `<label>${esc(t().confirmPasscode)}</label>
+    <input id="pass2" type="password" autocomplete="new-password">` : ""}
+    <div class="msg error" id="lockMsg"></div>
+    <button class="primary" id="lockBtn" style="width:100%">${esc(isSetup ? t().setupBtn : t().unlockBtn)}</button>
+  </div>`;
+  bindLang();
+  document.getElementById("lockBtn").onclick = async () => {
+    const msg = document.getElementById("lockMsg");
+    const p1 = document.getElementById("pass1").value;
+    if (p1.length < 4) { msg.textContent = t().passcodeTooShort; return; }
+    if (isSetup && p1 !== document.getElementById("pass2").value) {
+      msg.textContent = t().passcodeMismatch; return;
+    }
+    const { ok, data: d } = await api(isSetup ? "/api/setup" : "/api/unlock", {
+      method: "POST", body: JSON.stringify({ passcode: p1 }),
+    });
+    if (!ok || !d.token) { msg.textContent = t().wrongPasscode; return; }
+    token = d.token; localStorage.setItem("fs_token", token);
+    view = "inventory"; await loadItems();
+  };
+}
+
+/* ---------- Inventory (family view) ---------- */
+async function loadItems() {
+  const { ok, data } = await api("/api/items");
+  if (!ok) { $app.innerHTML = `<div class="empty">${esc(t().loadFail)}</div>`; return; }
+  items = data.items; todayStr = data.today || todayStr;
+  render();
+}
+function visibleItems() {
+  return items.filter((i) => {
+    if (filterMode === "nonFinished" && i.finished) return false;
+    if (filterMode === "finished" && !i.finished) return false;
+    if (searchText) {
+      const hay = (i.name_zh + " " + i.name_en).toLowerCase();
+      if (!hay.includes(searchText.toLowerCase())) return false;
+    }
+    return true;
+  });
+}
+function renderInventory() {
+  const list = visibleItems();
+  $app.innerHTML = `
+    <header class="top"><h1>${esc(t().appTitle)}</h1>${langButton()}</header>
+    <input class="search" id="search" placeholder="${esc(t().searchPh)}" value="${esc(searchText)}">
+    <div class="row" style="margin-top:10px">
+      <button class="small" id="filterToggle">${esc(t().filter)}</button>
+    </div>
+    <div class="filters${filtersOpen ? " open" : ""}">
+      ${["all", "nonFinished", "finished"].map((m) =>
+        `<button class="small${filterMode === m ? " active" : ""}" data-filter="${m}">${esc(t()[m])}</button>`).join("")}
+    </div>
+    ${list.length ? list.map((i) => itemCard(i, true)).join("") : `<div class="empty">${esc(t().emptyList)}</div>`}
+    <button class="admin-entry" id="adminEntry">${esc(t().admin)}</button>
+    <nav class="bottom"><div class="inner">
+      <button class="primary" id="addBtn">${esc(t().addItem)}</button>
+    </div></nav>`;
+  bindLang();
+  document.getElementById("search").oninput = (e) => {
+    searchText = e.target.value;
+    const pos = e.target.selectionStart;
+    renderInventory();
+    const s = document.getElementById("search");
+    s.focus(); s.setSelectionRange(pos, pos);
+  };
+  document.getElementById("filterToggle").onclick = () => { filtersOpen = !filtersOpen; renderInventory(); };
+  document.querySelectorAll("[data-filter]").forEach((b) => {
+    b.onclick = () => { filterMode = b.dataset.filter; renderInventory(); };
+  });
+  document.querySelectorAll("[data-fin]").forEach((b) => {
+    b.onclick = async () => {
+      const item = items.find((i) => i.id === Number(b.dataset.fin));
+      await api(`/api/items/${item.id}/finished`, {
+        method: "POST", body: JSON.stringify({ finished: !item.finished }),
+      });
+      await loadItems();
+    };
+  });
+  document.querySelectorAll("[data-edit]").forEach((b) => {
+    b.onclick = () => { editing = items.find((i) => i.id === Number(b.dataset.edit)); photoDataUrls = []; formMsg = ""; view = "form"; render(); };
+  });
+  document.querySelectorAll("[data-del]").forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm(t().deleteConfirm)) return;
+      await api(`/api/items/${b.dataset.del}`, { method: "DELETE" });
+      await loadItems();
+    };
+  });
+  document.getElementById("addBtn").onclick = () => {
+    editing = null; photoDataUrls = []; formMsg = ""; view = "form"; render();
+  };
+  document.getElementById("adminEntry").onclick = async () => { view = "admin"; await loadAdmin(); };
+}
+
+/* ---------- Add / edit form with photo recognition ---------- */
+function renderForm() {
+  const v = editing || { name_zh: "", name_en: "", expiry: "" };
+  $app.innerHTML = `
+    <header class="top"><h1>${esc(editing ? t().editItem : t().addItem)}</h1>${langButton()}</header>
+    <label>${esc(t().photoLabel)}</label>
+    <input id="photos" type="file" accept="image/*" capture="environment" multiple>
+    <div class="previews">${photoDataUrls.map((u) => `<img src="${u}" alt="">`).join("")}</div>
+    <div class="row" style="margin-top:10px">
+      <button id="recognizeBtn" ${photoDataUrls.length ? "" : "disabled"}>${esc(t().recognizeBtn)}</button>
+    </div>
+    <p class="msg">${esc(t().manualHint)}</p>
+    <label>${esc(t().nameZh)}</label><input id="fZh" value="${esc(v.name_zh)}">
+    <label>${esc(t().nameEn)}</label><input id="fEn" value="${esc(v.name_en)}">
+    <label>${esc(t().expiry)} (yyyy-MM-dd)</label><input id="fExpiry" type="date" value="${esc(v.expiry)}">
+    <div class="msg error" id="formMsg">${esc(formMsg)}</div>
+    <div class="row">
+      <button class="primary" id="saveBtn">${esc(t().saveBtn)}</button>
+      <button id="cancelBtn">${esc(t().cancelBtn)}</button>
+    </div>`;
+  bindLang();
+  document.getElementById("photos").onchange = async (e) => {
+    const files = [...e.target.files].slice(0, 2);
+    photoDataUrls = [];
+    for (const f of files) photoDataUrls.push(await shrinkImage(f));
+    keepFormValues(); renderForm();
+  };
+  document.getElementById("recognizeBtn").onclick = async () => {
+    const btn = document.getElementById("recognizeBtn");
+    btn.disabled = true; btn.textContent = t().recognizing;
+    const { ok, data } = await api("/api/recognize", {
+      method: "POST", body: JSON.stringify({ images: photoDataUrls }),
+    });
+    keepFormValues();
+    if (!ok || (!data.name_zh && !data.name_en && !data.expiry)) {
+      formMsg = t().recognizeFail;
+    } else {
+      if (data.name_zh) editing = { ...(editing || {}), name_zh: data.name_zh };
+      if (data.name_en) editing = { ...(editing || {}), name_en: data.name_en };
+      if (data.expiry) editing = { ...(editing || {}), expiry: data.expiry };
+      formMsg = (data.name_zh || data.name_en) && data.expiry ? "" : t().recognizePartial;
+    }
+    renderForm();
+  };
+  document.getElementById("saveBtn").onclick = async () => {
+    const payload = {
+      name_zh: document.getElementById("fZh").value.trim(),
+      name_en: document.getElementById("fEn").value.trim(),
+      expiry: document.getElementById("fExpiry").value.trim(),
+    };
+    if (!payload.name_zh && !payload.name_en) { formMsg = t().nameRequired; keepFormValues(payload); renderForm(); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(payload.expiry)) { formMsg = t().expiryInvalid; keepFormValues(payload); renderForm(); return; }
+    const { ok } = editing && editing.id
+      ? await api(`/api/items/${editing.id}`, { method: "PUT", body: JSON.stringify(payload) })
+      : await api("/api/items", { method: "POST", body: JSON.stringify(payload) });
+    if (ok) { view = "inventory"; editing = null; await loadItems(); }
+  };
+  document.getElementById("cancelBtn").onclick = () => { view = "inventory"; editing = null; render(); };
+}
+function keepFormValues(payload) {
+  const zh = document.getElementById("fZh");
+  if (!zh && !payload) return;
+  editing = {
+    ...(editing || {}),
+    name_zh: payload ? payload.name_zh : zh.value,
+    name_en: payload ? payload.name_en : document.getElementById("fEn").value,
+    expiry: payload ? payload.expiry : document.getElementById("fExpiry").value,
+  };
+}
+function shrinkImage(file) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, 1280 / Math.max(img.width, img.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(img.src);
+      resolve(canvas.toDataURL("image/jpeg", 0.85));
+    };
+    img.onerror = () => resolve("");
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+/* ---------- Admin: reminders + settings (no extra password) ---------- */
+async function loadAdmin() {
+  const [s, r] = await Promise.all([api("/api/settings"), api("/api/reminders")]);
+  if (s.ok) settings = s.data;
+  if (r.ok) { reminderGroups = r.data.groups; todayStr = r.data.today || todayStr; }
+  render();
+}
+function renderAdmin() {
+  const groups = reminderGroups || { expired: [], byWindow: {} };
+  const windows = (settings && settings.windows) || [21, 14, 7, 3, 1, 0];
+  const selected = (settings && settings.reminder_days) || [7, 3, 1, 0];
+  let groupsHtml = "";
+  if (groups.expired && groups.expired.length) {
+    groupsHtml += `<h2>${esc(t().expired)}</h2>` + groups.expired.map((i) => itemCard(i, false)).join("");
+  }
+  for (const w of windows) {
+    const list = groups.byWindow[w];
+    if (list && list.length) {
+      groupsHtml += `<h2>${esc(t().windowLabel(w))}</h2>` + list.map((i) => itemCard(i, false)).join("");
+    }
+  }
+  if (!groupsHtml) groupsHtml = `<div class="empty">${esc(t().noReminders)}</div>`;
+  $app.innerHTML = `
+    <header class="top"><h1>${esc(t().admin)}</h1>${langButton()}</header>
+    <h2>${esc(t().reminders)}</h2>
+    ${groupsHtml}
+    <h2>${esc(t().settings)}</h2>
+    <div class="card">
+      <label>${esc(t().reminderWindows)}</label>
+      <div class="checks">
+        ${windows.map((w) => `<label><input type="checkbox" data-win="${w}" ${selected.includes(w) ? "checked" : ""}> ${esc(t().windowLabel(w))}</label>`).join("")}
+      </div>
+      <label>${esc(t().dailyTime)}</label>
+      <input id="dailyTime" type="time" value="${esc((settings && settings.daily_time) || "09:00")}">
+      <div class="msg" id="setMsg"></div>
+      <button class="primary" id="saveSettings">${esc(t().saveBtn)}</button>
+      <p class="msg">${esc(t().passcodeNote)}</p>
+    </div>
+    <nav class="bottom"><div class="inner">
+      <button id="exitAdmin">${esc(t().exitAdmin)}</button>
+    </div></nav>`;
+  bindLang();
+  document.getElementById("exitAdmin").onclick = async () => { view = "inventory"; await loadItems(); };
+  document.getElementById("saveSettings").onclick = async () => {
+    const days = [...document.querySelectorAll("[data-win]:checked")].map((c) => Number(c.dataset.win));
+    const { ok, data } = await api("/api/settings", {
+      method: "PUT",
+      body: JSON.stringify({ reminder_days: days, daily_time: document.getElementById("dailyTime").value }),
+    });
+    if (ok) { settings = data; await loadAdmin(); document.getElementById("setMsg").textContent = t().saved; }
+  };
+}
+
+function render() {
+  if (!token) { renderLock(); return; }
+  if (view === "form") renderForm();
+  else if (view === "admin") renderAdmin();
+  else renderInventory();
+}
+
+document.documentElement.lang = lang === "zh" ? "zh-Hant" : "en";
+document.title = t().appTitle;
+if (token) loadItems(); else renderLock();

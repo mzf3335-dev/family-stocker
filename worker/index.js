@@ -1,0 +1,254 @@
+// Family Stocker API — Cloudflare Worker + D1.
+// Secrets (set with `wrangler secret put`, never in code):
+//   OPENCODE_API_KEY  - OpenCode Zen/Go API key for photo recognition
+//   OWNER_SECRET      - guards GET /api/owner/expiring for Lulu's daily check
+// Vars (wrangler.toml): OPENCODE_MODEL, OPENCODE_BASE_URL, ALLOWED_ORIGIN
+import {
+  REMINDER_WINDOWS, DEFAULT_REMINDER_DAYS, DEFAULT_DAILY_TIME,
+  isValidDateString, groupByReminderWindow, expiringWithin,
+  sanitizeReminderDays, isValidTime,
+  randomHex, hashPasscode, timingSafeEqual, hashToken, parseRecognition,
+} from "./logic.js";
+
+const SESSION_DAYS = 30;
+
+function cors(env) {
+  return {
+    "Access-Control-Allow-Origin": env.ALLOWED_ORIGIN || "*",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Owner-Secret",
+  };
+}
+function json(env, data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "Content-Type": "application/json", ...cors(env) },
+  });
+}
+async function body(req) {
+  try { return await req.json(); } catch { return {}; }
+}
+function todayHK() {
+  // Asia/Hong_Kong date as yyyy-MM-dd
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Hong_Kong" }).format(new Date());
+}
+
+async function getSetting(db, key) {
+  const row = await db.prepare("SELECT value FROM settings WHERE key = ?").bind(key).first();
+  return row ? row.value : null;
+}
+async function setSetting(db, key, value) {
+  await db.prepare(
+    "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+  ).bind(key, value).run();
+}
+
+async function createSession(db) {
+  const token = randomHex(32);
+  const expires = new Date(Date.now() + SESSION_DAYS * 86400000).toISOString();
+  await db.prepare("INSERT INTO sessions (token_hash, expires_at) VALUES (?, ?)")
+    .bind(await hashToken(token), expires).run();
+  return token;
+}
+async function requireAuth(req, db) {
+  const auth = req.headers.get("Authorization") || "";
+  const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
+  if (!token) return false;
+  const row = await db.prepare("SELECT expires_at FROM sessions WHERE token_hash = ?")
+    .bind(await hashToken(token)).first();
+  return !!row && row.expires_at > new Date().toISOString();
+}
+
+async function reminderSettings(db) {
+  const days = await getSetting(db, "reminder_days");
+  const time = await getSetting(db, "daily_time");
+  return {
+    reminder_days: days ? sanitizeReminderDays(JSON.parse(days)) : [...DEFAULT_REMINDER_DAYS],
+    daily_time: time && isValidTime(time) ? time : DEFAULT_DAILY_TIME,
+    windows: REMINDER_WINDOWS,
+  };
+}
+
+async function listItems(db) {
+  const { results } = await db.prepare(
+    "SELECT id, name_zh, name_en, expiry, finished, created_at, updated_at FROM items ORDER BY expiry ASC, id ASC"
+  ).all();
+  return results.map((r) => ({ ...r, finished: !!r.finished }));
+}
+
+function validateItem(input) {
+  const name_zh = typeof input.name_zh === "string" ? input.name_zh.trim() : "";
+  const name_en = typeof input.name_en === "string" ? input.name_en.trim() : "";
+  const expiry = typeof input.expiry === "string" ? input.expiry.trim() : "";
+  if (!name_zh && !name_en) return { error: "name_required" };
+  if (!isValidDateString(expiry)) return { error: "expiry_invalid" };
+  return { name_zh, name_en, expiry };
+}
+
+async function recognize(env, images) {
+  if (!env.OPENCODE_API_KEY) return { error: "ai_not_configured", status: 503 };
+  if (!Array.isArray(images) || images.length < 1 || images.length > 2) {
+    return { error: "images_invalid", status: 400 };
+  }
+  for (const img of images) {
+    if (typeof img !== "string" || !img.startsWith("data:image/") || img.length > 4_000_000) {
+      return { error: "images_invalid", status: 400 };
+    }
+  }
+  const base = (env.OPENCODE_BASE_URL || "https://opencode.ai/zen/v1").replace(/\/$/, "");
+  const model = env.OPENCODE_MODEL || "mimo-v2.5-free";
+  const prompt =
+    "Look at the product packaging photo(s). Reply with ONLY a JSON object, no other text: " +
+    '{"name_zh": string|null, "name_en": string|null, "expiry": "yyyy-MM-dd"|null}. ' +
+    "name_zh is the product name in Traditional Chinese if printed, name_en in English if printed. " +
+    "expiry is the expiry/best-before date printed on the package, converted to yyyy-MM-dd. " +
+    "If a field is not clearly readable, use null. Never guess or invent a name or date.";
+  const res = await fetch(base + "/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Bearer " + env.OPENCODE_API_KEY,
+    },
+    body: JSON.stringify({
+      model,
+      temperature: 0,
+      messages: [{
+        role: "user",
+        content: [
+          { type: "text", text: prompt },
+          ...images.map((url) => ({ type: "image_url", image_url: { url } })),
+        ],
+      }],
+    }),
+  });
+  if (!res.ok) return { error: "ai_failed", status: 502 };
+  const data = await res.json().catch(() => null);
+  const text = data?.choices?.[0]?.message?.content || "";
+  return { result: parseRecognition(text) };
+}
+
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    const path = url.pathname;
+    const db = env.DB;
+    if (req.method === "OPTIONS") return new Response(null, { headers: cors(env) });
+
+    try {
+      // --- Owner-only daily check (no family session needed) ---
+      if (path === "/api/owner/expiring" && req.method === "GET") {
+        const secret = req.headers.get("X-Owner-Secret") || "";
+        if (!env.OWNER_SECRET || !timingSafeEqual(secret, env.OWNER_SECRET)) {
+          return json(env, { error: "unauthorized" }, 401);
+        }
+        const items = await listItems(db);
+        const settings = await reminderSettings(db);
+        const today = todayHK();
+        return json(env, {
+          today,
+          settings,
+          expiring: expiringWithin(items, today, 21),
+          groups: groupByReminderWindow(items, today, settings.reminder_days),
+        });
+      }
+
+      // --- Setup / unlock ---
+      if (path === "/api/status" && req.method === "GET") {
+        return json(env, { setup: !!(await getSetting(db, "passcode_hash")) });
+      }
+      if (path === "/api/setup" && req.method === "POST") {
+        if (await getSetting(db, "passcode_hash")) return json(env, { error: "already_setup" }, 409);
+        const { passcode } = await body(req);
+        if (typeof passcode !== "string" || passcode.length < 4) {
+          return json(env, { error: "passcode_too_short" }, 400);
+        }
+        const salt = randomHex(16);
+        await setSetting(db, "passcode_salt", salt);
+        await setSetting(db, "passcode_hash", await hashPasscode(passcode, salt));
+        return json(env, { token: await createSession(db) });
+      }
+      if (path === "/api/unlock" && req.method === "POST") {
+        const hash = await getSetting(db, "passcode_hash");
+        const salt = await getSetting(db, "passcode_salt");
+        if (!hash || !salt) return json(env, { error: "not_setup" }, 409);
+        const { passcode } = await body(req);
+        const attempt = await hashPasscode(String(passcode || ""), salt);
+        if (!timingSafeEqual(attempt, hash)) return json(env, { error: "wrong_passcode" }, 401);
+        return json(env, { token: await createSession(db) });
+      }
+      // NOTE: no in-app passcode-change endpoint by design. The owner changes
+      // it only via the backend (see README: reset passcode in D1).
+
+      // --- Everything below needs a family session ---
+      if (!(await requireAuth(req, db))) return json(env, { error: "unauthorized" }, 401);
+
+      if (path === "/api/items" && req.method === "GET") {
+        return json(env, { items: await listItems(db), today: todayHK() });
+      }
+      if (path === "/api/items" && req.method === "POST") {
+        const v = validateItem(await body(req));
+        if (v.error) return json(env, { error: v.error }, 400);
+        const now = new Date().toISOString();
+        const r = await db.prepare(
+          "INSERT INTO items (name_zh, name_en, expiry, finished, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?)"
+        ).bind(v.name_zh, v.name_en, v.expiry, now, now).run();
+        return json(env, { id: r.meta.last_row_id }, 201);
+      }
+      const itemMatch = path.match(/^\/api\/items\/(\d+)(\/finished)?$/);
+      if (itemMatch) {
+        const id = Number(itemMatch[1]);
+        if (itemMatch[2] && req.method === "POST") {
+          const { finished } = await body(req);
+          await db.prepare("UPDATE items SET finished = ?, updated_at = ? WHERE id = ?")
+            .bind(finished ? 1 : 0, new Date().toISOString(), id).run();
+          return json(env, { ok: true });
+        }
+        if (req.method === "PUT") {
+          const v = validateItem(await body(req));
+          if (v.error) return json(env, { error: v.error }, 400);
+          await db.prepare(
+            "UPDATE items SET name_zh = ?, name_en = ?, expiry = ?, updated_at = ? WHERE id = ?"
+          ).bind(v.name_zh, v.name_en, v.expiry, new Date().toISOString(), id).run();
+          return json(env, { ok: true });
+        }
+        if (req.method === "DELETE") {
+          await db.prepare("DELETE FROM items WHERE id = ?").bind(id).run();
+          return json(env, { ok: true });
+        }
+      }
+
+      if (path === "/api/settings" && req.method === "GET") {
+        return json(env, await reminderSettings(db));
+      }
+      if (path === "/api/settings" && req.method === "PUT") {
+        const input = await body(req);
+        const days = sanitizeReminderDays(input.reminder_days);
+        const time = isValidTime(input.daily_time) ? input.daily_time : DEFAULT_DAILY_TIME;
+        await setSetting(db, "reminder_days", JSON.stringify(days));
+        await setSetting(db, "daily_time", time);
+        return json(env, { reminder_days: days, daily_time: time, windows: REMINDER_WINDOWS });
+      }
+
+      if (path === "/api/reminders" && req.method === "GET") {
+        const items = await listItems(db);
+        const settings = await reminderSettings(db);
+        const today = todayHK();
+        return json(env, {
+          today, settings,
+          groups: groupByReminderWindow(items, today, settings.reminder_days),
+        });
+      }
+
+      if (path === "/api/recognize" && req.method === "POST") {
+        const { images } = await body(req);
+        const out = await recognize(env, images);
+        if (out.error) return json(env, { error: out.error }, out.status);
+        return json(env, out.result);
+      }
+
+      return json(env, { error: "not_found" }, 404);
+    } catch (err) {
+      return json(env, { error: "server_error" }, 500);
+    }
+  },
+};

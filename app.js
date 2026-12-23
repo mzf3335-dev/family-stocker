@@ -127,7 +127,10 @@ function itemNames(item) {
 }
 function itemCard(item, withActions) {
   const { primary, secondary } = itemNames(item);
-  return `<div class="card item${item.finished ? " finished" : ""}">
+  const thumb = item.photos && item.photos[0]
+    ? `<img class="thumb" data-thumb="${item.id}" src="${item.photos[0]}" alt="">` : "";
+  return `<div class="card item${item.finished ? " finished" : ""}" data-card="${item.id}">
+    ${thumb}
     <div class="grow">
       <div class="name">${esc(primary)}</div>
       ${secondary ? `<div class="sub">${esc(secondary)}</div>` : ""}
@@ -139,6 +142,21 @@ function itemCard(item, withActions) {
       <button class="small" data-del="${item.id}">${esc(t().deleteBtn)}</button>
     </div>` : ""}
   </div>`;
+}
+
+function openLightbox(images, title) {
+  const old = document.getElementById("lightbox");
+  if (old) old.remove();
+  const box = document.createElement("div");
+  box.id = "lightbox";
+  box.className = "lightbox";
+  box.innerHTML = `<div class="lightbox-inner">
+    ${title ? `<div class="lightbox-title">${esc(title)}</div>` : ""}
+    ${images.map((u) => `<img src="${u}" alt="">`).join("")}
+    <button class="primary" id="lightboxClose">✕</button>
+  </div>`;
+  box.onclick = (e) => { if (e.target === box || e.target.id === "lightboxClose") box.remove(); };
+  document.body.appendChild(box);
 }
 
 /* ---------- Lock / setup ---------- */
@@ -232,13 +250,23 @@ function renderInventory() {
     };
   });
   document.querySelectorAll("[data-edit]").forEach((b) => {
-    b.onclick = () => { editing = items.find((i) => i.id === Number(b.dataset.edit)); photoDataUrls = []; formMsg = ""; view = "form"; render(); };
+    b.onclick = () => { editing = items.find((i) => i.id === Number(b.dataset.edit)); photoDataUrls = [...(editing.photos || [])]; formMsg = ""; view = "form"; render(); };
   });
   document.querySelectorAll("[data-del]").forEach((b) => {
     b.onclick = async () => {
       if (!confirm(t().deleteConfirm)) return;
       await api(`/api/items/${b.dataset.del}`, { method: "DELETE" });
       await loadItems();
+    };
+  });
+  document.querySelectorAll("[data-card]").forEach((c) => {
+    c.onclick = (e) => {
+      if (e.target.closest("button")) return;
+      const item = items.find((i) => i.id === Number(c.dataset.card));
+      if (item && item.photos && item.photos.length) {
+        const { primary } = itemNames(item);
+        openLightbox(item.photos, `${primary} · ${item.expiry}`);
+      }
     };
   });
   document.getElementById("addBtn").onclick = () => {
@@ -259,7 +287,7 @@ function renderForm() {
     </div>
     <input id="cameraInput" type="file" accept="image/*" capture="environment" hidden>
     <input id="uploadInput" type="file" accept="image/*" multiple hidden>
-    <div class="previews">${photoDataUrls.map((u) => `<img src="${u}" alt="">`).join("")}</div>
+    <div class="previews">${photoDataUrls.map((u, idx) => `<img src="${u}" alt="" data-preview="${idx}">`).join("")}</div>
     <div class="row" style="margin-top:10px">
       <button id="recognizeBtn" ${photoDataUrls.length ? "" : "disabled"}>${esc(t().recognizeBtn)}</button>
     </div>
@@ -273,16 +301,23 @@ function renderForm() {
       <button id="cancelBtn">${esc(t().cancelBtn)}</button>
     </div>`;
   bindLang();
-  const addPhotos = async (e) => {
+  const addPhotos = async (e, fromCamera) => {
     const files = [...e.target.files].slice(0, 2 - photoDataUrls.length);
     for (const f of files) photoDataUrls.push(await shrinkImage(f));
-    photoDataUrls = photoDataUrls.slice(0, 2);
+    photoDataUrls = photoDataUrls.filter(Boolean).slice(0, 2);
     keepFormValues(); renderForm();
+    // Keep shooting: reopen camera for the second photo automatically.
+    if (fromCamera && files.length && photoDataUrls.length < 2) {
+      setTimeout(() => document.getElementById("cameraInput")?.click(), 350);
+    }
   };
   document.getElementById("takePhotoBtn").onclick = () => document.getElementById("cameraInput").click();
   document.getElementById("uploadPhotoBtn").onclick = () => document.getElementById("uploadInput").click();
-  document.getElementById("cameraInput").onchange = addPhotos;
-  document.getElementById("uploadInput").onchange = addPhotos;
+  document.getElementById("cameraInput").onchange = (e) => addPhotos(e, true);
+  document.getElementById("uploadInput").onchange = (e) => addPhotos(e, false);
+  document.querySelectorAll("[data-preview]").forEach((img) => {
+    img.onclick = () => openLightbox([photoDataUrls[Number(img.dataset.preview)]]);
+  });
   document.getElementById("recognizeBtn").onclick = async () => {
     const btn = document.getElementById("recognizeBtn");
     btn.disabled = true; btn.textContent = t().recognizing;
@@ -305,6 +340,7 @@ function renderForm() {
       name_zh: document.getElementById("fZh").value.trim(),
       name_en: document.getElementById("fEn").value.trim(),
       expiry: document.getElementById("fExpiry").value.trim(),
+      photos: photoDataUrls,
     };
     if (!payload.name_zh && !payload.name_en) { formMsg = t().nameRequired; keepFormValues(payload); renderForm(); return; }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(payload.expiry)) { formMsg = t().expiryInvalid; keepFormValues(payload); renderForm(); return; }

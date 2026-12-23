@@ -119,8 +119,44 @@ async function recognizeGemini(env, images, prompt) {
   return { error: "ai_failed", status: 502, detail: "gemini tried " + attempts.join(", ") };
 }
 
+async function recognizeWorkersAI(env, images, prompt) {
+  const model = "@cf/meta/llama-3.2-11b-vision-instruct";
+  const attempts = [];
+  for (const url of images) {
+    const m = url.match(/^data:[^;]+;base64,(.*)$/s);
+    const image = m ? m[1] : "";
+    for (let i = 0; i < 2; i++) {
+      try {
+        const out = await env.AI.run(model, {
+          messages: [{ role: "user", content: prompt }],
+          image,
+          max_tokens: 512,
+          temperature: 0,
+        });
+        const text = typeof out?.response === "string" ? out.response
+          : JSON.stringify(out?.response || out || "");
+        const result = parseRecognition(text);
+        if (result.name_zh || result.name_en || result.expiry) {
+          return { result, detail: text.slice(0, 500), model_used: model };
+        }
+        attempts.push("empty");
+        break;
+      } catch (e) {
+        const msg = String(e?.message || e);
+        if (/agree/i.test(msg) && i === 0) {
+          try { await env.AI.run(model, { prompt: "agree" }); } catch {}
+          continue;
+        }
+        attempts.push(msg.slice(0, 120));
+        break;
+      }
+    }
+  }
+  return { error: "ai_failed", status: 502, detail: "workers-ai: " + attempts.join(" | ") };
+}
+
 async function recognize(env, images) {
-  if (!env.GEMINI_API_KEY && !env.OPENCODE_API_KEY) return { error: "ai_not_configured", status: 503 };
+  if (!env.AI && !env.GEMINI_API_KEY && !env.OPENCODE_API_KEY) return { error: "ai_not_configured", status: 503 };
   if (!Array.isArray(images) || images.length < 1 || images.length > 2) {
     return { error: "images_invalid", status: 400 };
   }
@@ -145,6 +181,11 @@ async function recognize(env, images) {
     "name_zh is the product name in Traditional Chinese if printed, name_en in English if printed. " +
     "expiry is the expiry/best-before date printed on the package, converted to yyyy-MM-dd. " +
     "If a field is not clearly readable, use null. Never guess or invent a name or date.";
+  if (env.AI) {
+    const r = await recognizeWorkersAI(env, images, prompt);
+    if (!r.error) return r;
+    if (!env.GEMINI_API_KEY && !env.OPENCODE_API_KEY) return r;
+  }
   if (env.GEMINI_API_KEY) return recognizeGemini(env, images, prompt);
   const attempts = [];
   for (const model of models) {

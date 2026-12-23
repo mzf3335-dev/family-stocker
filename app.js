@@ -18,7 +18,8 @@ const STRINGS = {
     deleteConfirm: "確定刪除呢件物品？",
     nameZh: "中文名稱", nameEn: "英文名稱", expiry: "到期日",
     saveBtn: "儲存", cancelBtn: "取消", backBtn: "返回",
-    photoLabel: "影相或上傳圖片（1–2張）", recognizeBtn: "識別", recognizing: "識別緊…",
+    photoLabel: "影相或上傳圖片（1–2張）", takePhotoBtn: "📷 影相", uploadPhotoBtn: "🖼 上傳圖片",
+    recognizeBtn: "識別", recognizing: "識別緊…",
     recognizeFail: "識別唔到，請人手入名稱同到期日。",
     recognizePartial: "識別到部分資料，請檢查同補返。",
     manualHint: "亦可以直接人手入下面資料。",
@@ -43,7 +44,8 @@ const STRINGS = {
     deleteConfirm: "Delete this item?",
     nameZh: "Chinese name", nameEn: "English name", expiry: "Expiry date",
     saveBtn: "Save", cancelBtn: "Cancel", backBtn: "Back",
-    photoLabel: "Take or upload photos (1–2)", recognizeBtn: "Recognize", recognizing: "Recognizing…",
+    photoLabel: "Take or upload photos (1–2)", takePhotoBtn: "📷 Take photo", uploadPhotoBtn: "🖼 Upload image",
+    recognizeBtn: "Recognize", recognizing: "Recognizing…",
     recognizeFail: "Could not recognize. Please type the name and expiry date.",
     recognizePartial: "Partly recognized. Please check and fill in the rest.",
     manualHint: "Or just type the details below.",
@@ -251,7 +253,12 @@ function renderForm() {
   $app.innerHTML = `
     <header class="top"><h1>${esc(editing ? t().editItem : t().addItem)}</h1>${langButton()}</header>
     <label>${esc(t().photoLabel)}</label>
-    <input id="photos" type="file" accept="image/*" capture="environment" multiple>
+    <div class="row">
+      <button id="takePhotoBtn" type="button">${esc(t().takePhotoBtn)}</button>
+      <button id="uploadPhotoBtn" type="button">${esc(t().uploadPhotoBtn)}</button>
+    </div>
+    <input id="cameraInput" type="file" accept="image/*" capture="environment" hidden>
+    <input id="uploadInput" type="file" accept="image/*" multiple hidden>
     <div class="previews">${photoDataUrls.map((u) => `<img src="${u}" alt="">`).join("")}</div>
     <div class="row" style="margin-top:10px">
       <button id="recognizeBtn" ${photoDataUrls.length ? "" : "disabled"}>${esc(t().recognizeBtn)}</button>
@@ -266,12 +273,16 @@ function renderForm() {
       <button id="cancelBtn">${esc(t().cancelBtn)}</button>
     </div>`;
   bindLang();
-  document.getElementById("photos").onchange = async (e) => {
-    const files = [...e.target.files].slice(0, 2);
-    photoDataUrls = [];
+  const addPhotos = async (e) => {
+    const files = [...e.target.files].slice(0, 2 - photoDataUrls.length);
     for (const f of files) photoDataUrls.push(await shrinkImage(f));
+    photoDataUrls = photoDataUrls.slice(0, 2);
     keepFormValues(); renderForm();
   };
+  document.getElementById("takePhotoBtn").onclick = () => document.getElementById("cameraInput").click();
+  document.getElementById("uploadPhotoBtn").onclick = () => document.getElementById("uploadInput").click();
+  document.getElementById("cameraInput").onchange = addPhotos;
+  document.getElementById("uploadInput").onchange = addPhotos;
   document.getElementById("recognizeBtn").onclick = async () => {
     const btn = document.getElementById("recognizeBtn");
     btn.disabled = true; btn.textContent = t().recognizing;

@@ -120,43 +120,55 @@ async function recognizeGemini(env, images, prompt) {
 }
 
 async function recognizeWorkersAI(env, images, prompt) {
-  const model = "@cf/meta/llama-3.2-11b-vision-instruct";
+  const models = [
+    "@cf/qwen/qwen3.8-27b",
+    "@cf/google/gemma-4-26b-a4b-it",
+    "@cf/meta/llama-4-scout-17b-16e-instruct",
+    "@cf/meta/llama-3.2-11b-vision-instruct",
+  ];
   const attempts = [];
   const merged = { name_zh: null, name_en: null, expiry: null };
-  for (const url of images) {
-    const m = url.match(/^data:[^;]+;base64,(.*)$/s);
-    const image = m ? m[1] : "";
-    for (let i = 0; i < 2; i++) {
-      try {
-        const out = await env.AI.run(model, {
-          messages: [{ role: "user", content: prompt }],
-          image,
-          max_tokens: 512,
-          temperature: 0,
-        });
-        const text = typeof out?.response === "string" ? out.response
-          : JSON.stringify(out?.response || out || "");
-        const result = parseRecognition(text);
-        for (const k of ["name_zh", "name_en", "expiry"]) {
-          if (!merged[k] && result[k]) merged[k] = result[k];
+  let modelUsed = null;
+  for (const model of models) {
+    for (const url of images) {
+      if (merged.name_zh && merged.name_en && merged.expiry) break;
+      const m = url.match(/^data:[^;]+;base64,(.*)$/s);
+      const inputs = [
+        { messages: [{ role: "user", content: [
+            { type: "text", text: prompt },
+            { type: "image_url", image_url: { url } },
+          ] }], max_tokens: 1024, temperature: 0 },
+        { messages: [{ role: "user", content: prompt }],
+          image: m ? m[1] : "", max_tokens: 512, temperature: 0 },
+      ];
+      for (const input of inputs) {
+        try {
+          const out = await env.AI.run(model, input);
+          const text = typeof out?.response === "string" ? out.response
+            : JSON.stringify(out?.response || out || "");
+          const result = parseRecognition(text);
+          let got = false;
+          for (const k of ["name_zh", "name_en", "expiry"]) {
+            if (!merged[k] && result[k]) { merged[k] = result[k]; got = true; }
+          }
+          if (got) modelUsed = model;
+          attempts.push(model.split("/").pop() + ": " + text.slice(0, 120));
+          break;
+        } catch (e) {
+          const msg = String(e?.message || e);
+          if (/agree/i.test(msg)) {
+            try { await env.AI.run(model, { prompt: "agree" }); } catch {}
+          }
+          attempts.push(model.split("/").pop() + " err: " + msg.slice(0, 80));
         }
-        attempts.push(text.slice(0, 200));
-        break;
-      } catch (e) {
-        const msg = String(e?.message || e);
-        if (/agree/i.test(msg) && i === 0) {
-          try { await env.AI.run(model, { prompt: "agree" }); } catch {}
-          continue;
-        }
-        attempts.push(msg.slice(0, 120));
-        break;
       }
     }
+    if (merged.name_zh && merged.expiry) break;
   }
   if (merged.name_zh || merged.name_en || merged.expiry) {
-    return { result: merged, detail: attempts.join(" | ").slice(0, 500), model_used: model };
+    return { result: merged, detail: attempts.join(" | ").slice(0, 800), model_used: modelUsed };
   }
-  return { error: "ai_failed", status: 502, detail: "workers-ai: " + attempts.join(" | ") };
+  return { error: "ai_failed", status: 502, detail: "workers-ai: " + attempts.join(" | ").slice(0, 800) };
 }
 
 async function recognize(env, images) {

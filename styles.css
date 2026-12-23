@@ -55,3 +55,9 @@ nav.bottom button { flex: 1; padding: 13px; font-weight: 600; }
 .camera-thumbs img { width:56px; height:56px; object-fit:cover; border-radius:8px; }
 .camera-bar { display:flex; gap:12px; padding:14px 16px calc(14px + env(safe-area-inset-bottom)); background:#000; }
 .camera-bar button { flex:1; padding:14px; font-size:17px; }
+.card.item { flex-wrap:wrap; }
+.fin-btn { flex:1 1 100%; margin-top:12px; padding:14px; font-size:17px; font-weight:700; border-radius:12px; background:#0a7d42; border-color:#0a7d42; color:#fff; }
+.fin-btn.restore { background:#c62828; border-color:#c62828; }
+.item.finished .fin-btn.restore { opacity:1; filter:none; }
+.item.finished { opacity:.8; filter:none; }
+.item.finished .item-main, .item.finished .thumb { opacity:.45; filter:grayscale(1); }

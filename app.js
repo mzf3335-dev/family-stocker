@@ -135,12 +135,12 @@ function itemCard(item, withActions) {
       ${secondary ? `<div class="sub">${esc(secondary)}</div>` : ""}
       <div class="sub">${esc(item.expiry)} ${expiryBadge(item)}</div>
       ${withActions ? `<div class="row item-actions">
-        <button class="small" data-fin="${item.id}">${esc(item.finished ? t().restoreBtn : t().finishedBtn)}</button>
         <button class="small" data-edit="${item.id}">${esc(t().editBtn)}</button>
         <button class="small" data-del="${item.id}">${esc(t().deleteBtn)}</button>
       </div>` : ""}
     </div>
     ${thumb}
+    ${withActions ? `<button class="fin-btn${item.finished ? " restore" : ""}" data-fin="${item.id}">${esc(item.finished ? t().restoreBtn : t().finishedBtn)}</button>` : ""}
   </div>`;
 }
 

@@ -323,7 +323,7 @@ async function openCamera() {
     canvas.width = Math.round(video.videoWidth * scale);
     canvas.height = Math.round(video.videoHeight * scale);
     canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
-    photoDataUrls.push(canvas.toDataURL("image/jpeg", 0.85));
+    photoDataUrls.push(canvas.toDataURL("image/jpeg", 0.8));
     refresh();
     if (photoDataUrls.length >= 2) setTimeout(close, 600);
   };
@@ -401,7 +401,7 @@ function renderForm() {
       name_zh: document.getElementById("fZh").value.trim(),
       name_en: document.getElementById("fEn").value.trim(),
       expiry: document.getElementById("fExpiry").value.trim(),
-      photos: photoDataUrls,
+      photos: await Promise.all(photoDataUrls.map(toStoragePhoto)),
       quantity: parseInt(document.getElementById("fQty").value, 10) || 1,
       date_type: formDateType,
     };
@@ -426,6 +426,24 @@ function keepFormValues(payload) {
     date_type: payload ? payload.date_type : formDateType,
   };
 }
+// Stored copy: max 900px, quality 0.75 (~40-55KB) — clear enlarged, light on data.
+// Recognition uses the 1280px copy so expiry text stays readable.
+function toStoragePhoto(dataUrl) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, 900 / Math.max(img.width, img.height));
+      if (scale >= 1 && dataUrl.length < 90000) return resolve(dataUrl);
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL("image/jpeg", 0.75));
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
 function shrinkImage(file) {
   return new Promise((resolve) => {
     const img = new Image();
@@ -436,7 +454,7 @@ function shrinkImage(file) {
       canvas.height = Math.round(img.height * scale);
       canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
       URL.revokeObjectURL(img.src);
-      resolve(canvas.toDataURL("image/jpeg", 0.85));
+      resolve(canvas.toDataURL("image/jpeg", 0.8));
     };
     img.onerror = () => resolve("");
     img.src = URL.createObjectURL(file);

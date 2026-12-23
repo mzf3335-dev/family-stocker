@@ -145,7 +145,8 @@ async function recognizeWorkersAI(env, images, prompt) {
         try {
           const out = await env.AI.run(model, input);
           const text = typeof out?.response === "string" ? out.response
-            : JSON.stringify(out?.response || out || "");
+            : (out?.choices?.[0]?.message?.content
+              || JSON.stringify(out?.response || out || ""));
           const result = parseRecognition(text);
           let got = false;
           for (const k of ["name_zh", "name_en", "expiry"]) {

@@ -122,6 +122,7 @@ async function recognizeGemini(env, images, prompt) {
 async function recognizeWorkersAI(env, images, prompt) {
   const model = "@cf/meta/llama-3.2-11b-vision-instruct";
   const attempts = [];
+  const merged = { name_zh: null, name_en: null, expiry: null };
   for (const url of images) {
     const m = url.match(/^data:[^;]+;base64,(.*)$/s);
     const image = m ? m[1] : "";
@@ -136,10 +137,10 @@ async function recognizeWorkersAI(env, images, prompt) {
         const text = typeof out?.response === "string" ? out.response
           : JSON.stringify(out?.response || out || "");
         const result = parseRecognition(text);
-        if (result.name_zh || result.name_en || result.expiry) {
-          return { result, detail: text.slice(0, 500), model_used: model };
+        for (const k of ["name_zh", "name_en", "expiry"]) {
+          if (!merged[k] && result[k]) merged[k] = result[k];
         }
-        attempts.push("empty");
+        attempts.push(text.slice(0, 200));
         break;
       } catch (e) {
         const msg = String(e?.message || e);
@@ -151,6 +152,9 @@ async function recognizeWorkersAI(env, images, prompt) {
         break;
       }
     }
+  }
+  if (merged.name_zh || merged.name_en || merged.expiry) {
+    return { result: merged, detail: attempts.join(" | ").slice(0, 500), model_used: model };
   }
   return { error: "ai_failed", status: 502, detail: "workers-ai: " + attempts.join(" | ") };
 }

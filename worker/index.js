@@ -352,7 +352,7 @@ export default {
         await ensurePhotoColumns(db);
         const now = new Date().toISOString();
         const r = await db.prepare(
-          "INSERT INTO items (name_zh, name_en, expiry, finished, photos, quantity, date_type, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?, ?, ?)"
+          "INSERT INTO items (name_zh, name_en, expiry, finished, photos, quantity, date_type, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?)"
         ).bind(v.name_zh, v.name_en, v.expiry, JSON.stringify(sanitizePhotos(input.photos) || []), v.quantity, v.date_type, now, now).run();
         return json(env, { id: r.meta.last_row_id }, 201);
       }

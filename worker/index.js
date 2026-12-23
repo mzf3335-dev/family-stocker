@@ -137,7 +137,8 @@ async function recognizeWorkersAI(env, images, prompt) {
         { messages: [{ role: "user", content: [
             { type: "text", text: prompt },
             { type: "image_url", image_url: { url } },
-          ] }], max_tokens: 1024, temperature: 0 },
+          ] }], max_tokens: 300, temperature: 0,
+          chat_template_kwargs: { enable_thinking: false } },
         { messages: [{ role: "user", content: prompt }],
           image: m ? m[1] : "", max_tokens: 512, temperature: 0 },
       ];

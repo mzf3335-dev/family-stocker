@@ -113,11 +113,17 @@ async function recognize(env, images) {
     "If a field is not clearly readable, use null. Never guess or invent a name or date.";
   const attempts = [];
   for (const model of models) {
+  // OpenCode free models are metered per API key and the official client
+  // sends them with the literal "public" credential; try that first for
+  // free models, then the account key.
+  const credentials = model.endsWith("-free") || model === "big-pickle"
+    ? ["public", env.OPENCODE_API_KEY] : [env.OPENCODE_API_KEY];
+  for (const credential of credentials) {
   const res = await fetch(base + "/chat/completions", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Authorization: "Bearer " + env.OPENCODE_API_KEY,
+      Authorization: "Bearer " + credential,
     },
     body: JSON.stringify({
       model,
@@ -135,7 +141,7 @@ async function recognize(env, images) {
   });
   if (!res.ok) {
     const detail = (await res.text().catch(() => "")).slice(0, 300);
-    attempts.push(`${model}:${res.status}`);
+    attempts.push(`${model}/${credential === "public" ? "public" : "key"}:${res.status}`);
     continue;
   }
   const data = await res.json().catch(() => null);
@@ -145,7 +151,8 @@ async function recognize(env, images) {
   if (result.name_zh || result.name_en || result.expiry) {
     return { result, detail: text.slice(0, 500), model_used: model };
   }
-  attempts.push(`${model}:empty`);
+  attempts.push(`${model}/${credential === "public" ? "public" : "key"}:empty`);
+  }
   }
   return { error: "ai_failed", status: 502, detail: "tried " + attempts.join(", ") };
 }

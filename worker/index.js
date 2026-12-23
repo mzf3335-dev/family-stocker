@@ -85,8 +85,42 @@ function validateItem(input) {
   return { name_zh, name_en, expiry };
 }
 
+async function recognizeGemini(env, images, prompt) {
+  const models = ["gemini-flash-latest", "gemini-3.5-flash", "gemini-2.5-flash"];
+  const attempts = [];
+  for (const model of models) {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
+        body: JSON.stringify({
+          contents: [{ parts: [
+            { text: prompt },
+            ...images.map((url) => {
+              const m = url.match(/^data:([^;]+);base64,(.*)$/s);
+              return { inline_data: { mime_type: m ? m[1] : "image/jpeg", data: m ? m[2] : "" } };
+            }),
+          ] }],
+          generationConfig: { temperature: 0, responseMimeType: "application/json" },
+        }),
+      },
+    );
+    if (!res.ok) { attempts.push(`${model}:${res.status}`); continue; }
+    const data = await res.json().catch(() => null);
+    const text = (data?.candidates?.[0]?.content?.parts || [])
+      .map((p) => p.text || "").join("");
+    const result = parseRecognition(text);
+    if (result.name_zh || result.name_en || result.expiry) {
+      return { result, detail: text.slice(0, 500), model_used: model };
+    }
+    attempts.push(`${model}:empty`);
+  }
+  return { error: "ai_failed", status: 502, detail: "gemini tried " + attempts.join(", ") };
+}
+
 async function recognize(env, images) {
-  if (!env.OPENCODE_API_KEY) return { error: "ai_not_configured", status: 503 };
+  if (!env.GEMINI_API_KEY && !env.OPENCODE_API_KEY) return { error: "ai_not_configured", status: 503 };
   if (!Array.isArray(images) || images.length < 1 || images.length > 2) {
     return { error: "images_invalid", status: 400 };
   }
@@ -111,6 +145,7 @@ async function recognize(env, images) {
     "name_zh is the product name in Traditional Chinese if printed, name_en in English if printed. " +
     "expiry is the expiry/best-before date printed on the package, converted to yyyy-MM-dd. " +
     "If a field is not clearly readable, use null. Never guess or invent a name or date.";
+  if (env.GEMINI_API_KEY) return recognizeGemini(env, images, prompt);
   const attempts = [];
   for (const model of models) {
   // OpenCode free models are metered per API key and the official client

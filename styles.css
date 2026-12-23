@@ -61,3 +61,14 @@ nav.bottom button { flex: 1; padding: 13px; font-weight: 600; }
 .item.finished .fin-btn.restore { opacity:1; filter:none; }
 .item.finished { opacity:.8; filter:none; }
 .item.finished .item-main, .item.finished .thumb { opacity:.45; filter:grayscale(1); }
+.big-btn { padding:15px 22px; font-size:18px; font-weight:700; border-radius:14px; color:#fff; border:none; }
+.btn-camera { background:#1565c0; flex:1; }
+.btn-upload { background:#7b1fa2; flex:1; }
+.btn-recognize { background:#00838f; flex:1 1 100%; font-size:19px; }
+.btn-recognize:disabled { background:#90a4ae; }
+.btn-save { background:#0a7d42; flex:1; }
+.btn-cancel { background:#eceff1; color:#37474f; flex:1; }
+.mid-btn { padding:11px 22px; font-size:16px; font-weight:600; border-radius:11px; border:none; }
+.btn-edit { background:#ffb300; color:#4e342e; }
+.btn-del { background:#ffcdd2; color:#b71c1c; }
+nav.bottom button.btn-add { background:#1a237e; border-color:#1a237e; color:#fff; font-size:18px; }

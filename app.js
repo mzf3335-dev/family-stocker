@@ -135,8 +135,8 @@ function itemCard(item, withActions) {
       ${secondary ? `<div class="sub">${esc(secondary)}</div>` : ""}
       <div class="sub">${esc(item.expiry)} ${expiryBadge(item)}</div>
       ${withActions ? `<div class="row item-actions">
-        <button class="small" data-edit="${item.id}">${esc(t().editBtn)}</button>
-        <button class="small" data-del="${item.id}">${esc(t().deleteBtn)}</button>
+        <button class="mid-btn btn-edit" data-edit="${item.id}">${esc(t().editBtn)}</button>
+        <button class="mid-btn btn-del" data-del="${item.id}">${esc(t().deleteBtn)}</button>
       </div>` : ""}
     </div>
     ${thumb}
@@ -226,7 +226,7 @@ function renderInventory() {
     ${list.length ? list.map((i) => itemCard(i, true)).join("") : `<div class="empty">${esc(t().emptyList)}</div>`}
     <button class="admin-entry" id="adminEntry">${esc(t().admin)}</button>
     <nav class="bottom"><div class="inner">
-      <button class="primary" id="addBtn">${esc(t().addItem)}</button>
+      <button class="btn-add" id="addBtn">${esc(t().addItem)}</button>
     </div></nav>`;
   bindLang();
   document.getElementById("search").oninput = (e) => {
@@ -335,14 +335,14 @@ function renderForm() {
     <header class="top"><h1>${esc(editing ? t().editItem : t().addItem)}</h1>${langButton()}</header>
     <label>${esc(t().photoLabel)}</label>
     <div class="row">
-      <button id="takePhotoBtn" type="button">${esc(t().takePhotoBtn)}</button>
-      <button id="uploadPhotoBtn" type="button">${esc(t().uploadPhotoBtn)}</button>
+      <button id="takePhotoBtn" class="big-btn btn-camera" type="button">${esc(t().takePhotoBtn)}</button>
+      <button id="uploadPhotoBtn" class="big-btn btn-upload" type="button">${esc(t().uploadPhotoBtn)}</button>
     </div>
     <input id="cameraInput" type="file" accept="image/*" capture="environment" hidden>
     <input id="uploadInput" type="file" accept="image/*" multiple hidden>
     <div class="previews">${photoDataUrls.map((u, idx) => `<img src="${u}" alt="" data-preview="${idx}">`).join("")}</div>
     <div class="row" style="margin-top:10px">
-      <button id="recognizeBtn" ${photoDataUrls.length ? "" : "disabled"}>${esc(t().recognizeBtn)}</button>
+      <button id="recognizeBtn" class="big-btn btn-recognize" ${photoDataUrls.length ? "" : "disabled"}>${esc(t().recognizeBtn)}</button>
     </div>
     <p class="msg">${esc(t().manualHint)}</p>
     <label>${esc(t().nameZh)}</label><input id="fZh" value="${esc(v.name_zh)}">
@@ -350,8 +350,8 @@ function renderForm() {
     <label>${esc(t().expiry)} (yyyy-MM-dd)</label><input id="fExpiry" type="date" value="${esc(v.expiry)}">
     <div class="msg error" id="formMsg">${esc(formMsg)}</div>
     <div class="row">
-      <button class="primary" id="saveBtn">${esc(t().saveBtn)}</button>
-      <button id="cancelBtn">${esc(t().cancelBtn)}</button>
+      <button class="big-btn btn-save" id="saveBtn">${esc(t().saveBtn)}</button>
+      <button class="big-btn btn-cancel" id="cancelBtn">${esc(t().cancelBtn)}</button>
     </div>`;
   bindLang();
   const addPhotos = async (e, fromCamera) => {

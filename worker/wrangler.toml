@@ -9,6 +9,6 @@ database_name = "family-stocker"
 database_id = "0e6f8d66-8433-4d94-abd7-72806257c7c8"
 
 [vars]
-OPENCODE_MODEL = "deepseek-v4.1-flash"
+OPENCODE_MODEL = "deepseek-v4.1-flash-free"
 OPENCODE_BASE_URL = "https://opencode.ai/zen/v1"
 ALLOWED_ORIGIN = "https://mzf3335-dev.github.io"

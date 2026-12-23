@@ -16,7 +16,7 @@ const STRINGS = {
     searchPh: "搜尋物品…", filter: "篩選", all: "全部", nonFinished: "未完成", finished: "已完成",
     finishedBtn: "已完成", restoreBtn: "還原", editBtn: "修改", deleteBtn: "刪除",
     deleteConfirm: "確定刪除呢件物品？",
-    nameZh: "中文名稱", nameEn: "英文名稱", expiry: "到期日",
+    nameZh: "中文名稱", nameEn: "英文名稱", expiry: "到期日", quantity: "數量",
     saveBtn: "儲存", cancelBtn: "取消", backBtn: "返回",
     photoLabel: "影相或上傳圖片（1–2張）", takePhotoBtn: "📷 影相", uploadPhotoBtn: "🖼 上傳圖片",
     recognizeBtn: "識別", recognizing: "識別緊…",
@@ -42,7 +42,7 @@ const STRINGS = {
     searchPh: "Search items…", filter: "Filter", all: "All", nonFinished: "Non-finished", finished: "Finished",
     finishedBtn: "Finished", restoreBtn: "Restore", editBtn: "Edit", deleteBtn: "Delete",
     deleteConfirm: "Delete this item?",
-    nameZh: "Chinese name", nameEn: "English name", expiry: "Expiry date",
+    nameZh: "Chinese name", nameEn: "English name", expiry: "Expiry date", quantity: "Quantity",
     saveBtn: "Save", cancelBtn: "Cancel", backBtn: "Back",
     photoLabel: "Take or upload photos (1–2)", takePhotoBtn: "📷 Take photo", uploadPhotoBtn: "🖼 Upload image",
     recognizeBtn: "Recognize", recognizing: "Recognizing…",
@@ -133,7 +133,7 @@ function itemCard(item, withActions) {
     <div class="item-main">
       <div class="name">${esc(primary)}</div>
       ${secondary ? `<div class="sub">${esc(secondary)}</div>` : ""}
-      <div class="sub">${esc(item.expiry)} ${expiryBadge(item)}</div>
+      <div class="sub">${esc(item.expiry)} ${expiryBadge(item)} <span class="badge qty">× ${item.quantity || 1}</span></div>
       ${withActions ? `<div class="row item-actions">
         <button class="mid-btn btn-edit" data-edit="${item.id}">${esc(t().editBtn)}</button>
         <button class="mid-btn btn-del" data-del="${item.id}">${esc(t().deleteBtn)}</button>
@@ -330,7 +330,7 @@ async function openCamera() {
 
 /* ---------- Add / edit form with photo recognition ---------- */
 function renderForm() {
-  const v = editing || { name_zh: "", name_en: "", expiry: "" };
+  const v = editing || { name_zh: "", name_en: "", expiry: "", quantity: 1 };
   $app.innerHTML = `
     <header class="top"><h1>${esc(editing ? t().editItem : t().addItem)}</h1>${langButton()}</header>
     <label>${esc(t().photoLabel)}</label>
@@ -347,6 +347,7 @@ function renderForm() {
     <p class="msg">${esc(t().manualHint)}</p>
     <label>${esc(t().nameZh)}</label><input id="fZh" value="${esc(v.name_zh)}">
     <label>${esc(t().nameEn)}</label><input id="fEn" value="${esc(v.name_en)}">
+    <label>${esc(t().quantity)}</label><input id="fQty" type="number" min="1" max="9999" step="1" value="${esc(v.quantity || 1)}">
     <label>${esc(t().expiry)} (yyyy-MM-dd)</label><input id="fExpiry" type="date" value="${esc(v.expiry)}">
     <div class="msg error" id="formMsg">${esc(formMsg)}</div>
     <div class="row">
@@ -390,6 +391,7 @@ function renderForm() {
       name_en: document.getElementById("fEn").value.trim(),
       expiry: document.getElementById("fExpiry").value.trim(),
       photos: photoDataUrls,
+      quantity: parseInt(document.getElementById("fQty").value, 10) || 1,
     };
     if (!payload.name_zh && !payload.name_en) { formMsg = t().nameRequired; keepFormValues(payload); renderForm(); return; }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(payload.expiry)) { formMsg = t().expiryInvalid; keepFormValues(payload); renderForm(); return; }
@@ -408,6 +410,7 @@ function keepFormValues(payload) {
     name_zh: payload ? payload.name_zh : zh.value,
     name_en: payload ? payload.name_en : document.getElementById("fEn").value,
     expiry: payload ? payload.expiry : document.getElementById("fExpiry").value,
+    quantity: payload ? payload.quantity : (document.getElementById("fQty")?.value || 1),
   };
 }
 function shrinkImage(file) {

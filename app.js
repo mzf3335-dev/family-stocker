@@ -16,7 +16,7 @@ const STRINGS = {
     searchPh: "搜尋物品…", filter: "篩選", all: "全部", nonFinished: "未完成", finished: "已完成",
     finishedBtn: "已完成", restoreBtn: "還原", editBtn: "修改", deleteBtn: "刪除",
     deleteConfirm: "確定刪除呢件物品？",
-    nameZh: "中文名稱", nameEn: "英文名稱", expiry: "到期日", quantity: "數量",
+    nameZh: "中文名稱", nameEn: "英文名稱", expiry: "到期日", quantity: "數量", dateType: "日期類型", expiryType: "過期日", bestBeforeType: "最佳日期 (Best Before)", expired: "已過期", pastBest: "已過最佳日期", soonExpiry: "即將過期", soonBest: "即將到最佳日期",
     saveBtn: "儲存", cancelBtn: "取消", backBtn: "返回",
     photoLabel: "影相或上傳圖片（1–2張）", takePhotoBtn: "📷 影相", uploadPhotoBtn: "🖼 上傳圖片",
     recognizeBtn: "識別", recognizing: "識別緊…",
@@ -42,7 +42,7 @@ const STRINGS = {
     searchPh: "Search items…", filter: "Filter", all: "All", nonFinished: "Non-finished", finished: "Finished",
     finishedBtn: "Finished", restoreBtn: "Restore", editBtn: "Edit", deleteBtn: "Delete",
     deleteConfirm: "Delete this item?",
-    nameZh: "Chinese name", nameEn: "English name", expiry: "Expiry date", quantity: "Quantity",
+    nameZh: "Chinese name", nameEn: "English name", expiry: "Expiry date", quantity: "Quantity", dateType: "Date type", expiryType: "Expiry", bestBeforeType: "Best Before", expired: "Expired", pastBest: "Past best before", soonExpiry: "Expiring soon", soonBest: "Best before soon",
     saveBtn: "Save", cancelBtn: "Cancel", backBtn: "Back",
     photoLabel: "Take or upload photos (1–2)", takePhotoBtn: "📷 Take photo", uploadPhotoBtn: "🖼 Upload image",
     recognizeBtn: "Recognize", recognizing: "Recognizing…",
@@ -71,6 +71,7 @@ let filtersOpen = false;
 let searchText = "";
 let editing = null; // item being edited, or null for add
 let photoDataUrls = [];
+let formDateType = "expiry";
 let formMsg = "";
 let settings = null;
 let reminderGroups = null;
@@ -114,11 +115,11 @@ function daysLeft(expiry) {
   return Math.round((Date.parse(expiry + "T00:00:00Z") - Date.parse(todayStr + "T00:00:00Z")) / 86400000);
 }
 function expiryBadge(item) {
-  if (item.finished) return `<span class="badge">${esc(t().finished)}</span>`;
-  const d = daysLeft(item.expiry);
-  if (d < 0) return `<span class="badge over">${esc(t().expired)}</span>`;
-  if (d === 0) return `<span class="badge soon">${esc(t().expiresToday)}</span>`;
-  return `<span class="badge${d <= 7 ? " soon" : ""}">${esc(t().daysLeft(d))}</span>`;
+  const days = daysLeft(item.expiry);
+  const bb = item.date_type === "best_before";
+  if (days < 0) return `<span class="badge over">${esc(bb ? t().pastBest : t().expired)}</span>`;
+  if (days <= 7) return `<span class="badge soon">${esc(bb ? t().soonBest : t().soonExpiry)}</span>`;
+  return bb ? `<span class="badge">Best Before</span>` : "";
 }
 function itemNames(item) {
   const primary = lang === "zh" ? (item.name_zh || item.name_en) : (item.name_en || item.name_zh);
@@ -330,7 +331,7 @@ async function openCamera() {
 
 /* ---------- Add / edit form with photo recognition ---------- */
 function renderForm() {
-  const v = editing || { name_zh: "", name_en: "", expiry: "", quantity: 1 };
+  const v = editing || { name_zh: "", name_en: "", expiry: "", quantity: 1, date_type: "expiry" };
   $app.innerHTML = `
     <header class="top"><h1>${esc(editing ? t().editItem : t().addItem)}</h1>${langButton()}</header>
     <label>${esc(t().photoLabel)}</label>
@@ -348,6 +349,11 @@ function renderForm() {
     <label>${esc(t().nameZh)}</label><input id="fZh" value="${esc(v.name_zh)}">
     <label>${esc(t().nameEn)}</label><input id="fEn" value="${esc(v.name_en)}">
     <label>${esc(t().quantity)}</label><input id="fQty" type="number" min="1" max="9999" step="1" value="${esc(v.quantity || 1)}">
+    <label>${esc(t().dateType)}</label>
+    <div class="row">
+      <button type="button" class="mid-btn dtype${v.date_type !== "best_before" ? " active" : ""}" data-dtype="expiry">${esc(t().expiryType)}</button>
+      <button type="button" class="mid-btn dtype${v.date_type === "best_before" ? " active" : ""}" data-dtype="best_before">${esc(t().bestBeforeType)}</button>
+    </div>
     <label>${esc(t().expiry)} (yyyy-MM-dd)</label><input id="fExpiry" type="text" inputmode="numeric" placeholder="yyyy-MM-dd" value="${esc(v.expiry)}">
     <div class="msg error" id="formMsg">${esc(formMsg)}</div>
     <div class="row">
@@ -361,6 +367,11 @@ function renderForm() {
     photoDataUrls = photoDataUrls.filter(Boolean).slice(0, 2);
     keepFormValues(); renderForm();
   };
+  formDateType = v.date_type === "best_before" ? "best_before" : "expiry";
+  document.querySelectorAll("[data-dtype]").forEach((b) => b.onclick = () => {
+    formDateType = b.dataset.dtype;
+    document.querySelectorAll("[data-dtype]").forEach((x) => x.classList.toggle("active", x === b));
+  });
   document.getElementById("takePhotoBtn").onclick = () => openCamera();
   document.getElementById("uploadPhotoBtn").onclick = () => document.getElementById("uploadInput").click();
   document.getElementById("cameraInput").onchange = (e) => addPhotos(e, true);
@@ -380,7 +391,7 @@ function renderForm() {
     } else {
       if (data.name_zh) editing = { ...(editing || {}), name_zh: data.name_zh };
       if (data.name_en) editing = { ...(editing || {}), name_en: data.name_en };
-      if (data.expiry) editing = { ...(editing || {}), expiry: data.expiry };
+      if (data.expiry) editing = { ...(editing || {}), expiry: data.expiry, date_type: data.date_type || "expiry" };
       formMsg = (data.name_zh || data.name_en) && data.expiry ? "" : t().recognizePartial;
     }
     renderForm();
@@ -392,6 +403,7 @@ function renderForm() {
       expiry: document.getElementById("fExpiry").value.trim(),
       photos: photoDataUrls,
       quantity: parseInt(document.getElementById("fQty").value, 10) || 1,
+      date_type: formDateType,
     };
     if (!payload.name_zh && !payload.name_en) { formMsg = t().nameRequired; keepFormValues(payload); renderForm(); return; }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(payload.expiry)) { formMsg = t().expiryInvalid; keepFormValues(payload); renderForm(); return; }
@@ -411,6 +423,7 @@ function keepFormValues(payload) {
     name_en: payload ? payload.name_en : document.getElementById("fEn").value,
     expiry: payload ? payload.expiry : document.getElementById("fExpiry").value,
     quantity: payload ? payload.quantity : (document.getElementById("fQty")?.value || 1),
+    date_type: payload ? payload.date_type : formDateType,
   };
 }
 function shrinkImage(file) {

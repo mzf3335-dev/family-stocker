@@ -130,8 +130,8 @@ async function recognizeWorkersAI(env, images, prompt) {
   const merged = { name_zh: null, name_en: null, expiry: null };
   let modelUsed = null;
   for (const model of models) {
-    for (const url of images) {
-      if (merged.name_zh && merged.name_en && merged.expiry) break;
+    await Promise.all(images.map(async (url) => {
+      if (merged.name_zh && merged.name_en && merged.expiry) return;
       const m = url.match(/^data:[^;]+;base64,(.*)$/s);
       const inputs = [
         { messages: [{ role: "user", content: [
@@ -164,7 +164,7 @@ async function recognizeWorkersAI(env, images, prompt) {
           attempts.push(model.split("/").pop() + " err: " + msg.slice(0, 80));
         }
       }
-    }
+    }));
     if (merged.name_zh && merged.expiry) break;
   }
   if (merged.name_zh || merged.name_en || merged.expiry) {

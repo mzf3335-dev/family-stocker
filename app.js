@@ -348,7 +348,7 @@ function renderForm() {
     <label>${esc(t().nameZh)}</label><input id="fZh" value="${esc(v.name_zh)}">
     <label>${esc(t().nameEn)}</label><input id="fEn" value="${esc(v.name_en)}">
     <label>${esc(t().quantity)}</label><input id="fQty" type="number" min="1" max="9999" step="1" value="${esc(v.quantity || 1)}">
-    <label>${esc(t().expiry)} (yyyy-MM-dd)</label><input id="fExpiry" type="date" value="${esc(v.expiry)}">
+    <label>${esc(t().expiry)} (yyyy-MM-dd)</label><input id="fExpiry" type="text" inputmode="numeric" placeholder="yyyy-MM-dd" value="${esc(v.expiry)}">
     <div class="msg error" id="formMsg">${esc(formMsg)}</div>
     <div class="row">
       <button class="big-btn btn-save" id="saveBtn">${esc(t().saveBtn)}</button>

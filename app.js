@@ -372,6 +372,12 @@ function renderForm() {
     formDateType = b.dataset.dtype;
     document.querySelectorAll("[data-dtype]").forEach((x) => x.classList.toggle("active", x === b));
   });
+  const expiryInput = document.getElementById("fExpiry");
+  expiryInput.oninput = () => {
+    const digits = expiryInput.value.replace(/\D/g, "").slice(0, 8);
+    expiryInput.value = digits.length > 6 ? `${digits.slice(0,4)}-${digits.slice(4,6)}-${digits.slice(6)}`
+      : digits.length > 4 ? `${digits.slice(0,4)}-${digits.slice(4)}` : digits;
+  };
   document.getElementById("takePhotoBtn").onclick = () => openCamera();
   document.getElementById("uploadPhotoBtn").onclick = () => document.getElementById("uploadInput").click();
   document.getElementById("cameraInput").onchange = (e) => addPhotos(e, true);

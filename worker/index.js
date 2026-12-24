@@ -222,6 +222,8 @@ async function recognize(env, images) {
     '{"name_zh": string|null, "name_en": string|null, "expiry": "yyyy-MM-dd"|null}. ' +
     "name_zh is the product name in Traditional Chinese if printed, name_en in English if printed. " +
     "expiry is the expiry/best-before date printed on the package, converted to yyyy-MM-dd. " +
+    "The expiry year must be 2026 or later. Two-digit years: 26 means 2026, 27 means 2027. Japanese format YY.MM.DD is common, e.g. 27.01.16 means 2027-01-16, NOT 2016-01-27. If one interpretation gives a year before 2026 and another gives 2026 or later, choose the later one. " +
+    "Expiry year must be 2026 or later. Two-digit year 26=2026, 27=2027. Japanese YY.MM.DD is common: 27.01.16 means 2027-01-16, NOT 2016-01-27. If one reading gives before 2026 and another gives 2026+, choose the later. " +
     "Date format rules: if printed as dd/mm/yyyy, dd.mm.yyyy or dd-mm-yyyy (day first, common in Hong Kong), the first number is the DAY and second is MONTH, e.g. 11/01/2027 means 2027-01-11 only if day=11 month=01; read the printed numbers carefully in order. If printed as yyyy.mm.dd or yyyy/mm/dd, year is first. If printed as mm/yyyy, use the last day of that month. " +
     "If a field is not clearly readable, use null. Never guess or invent a name or date.";
   if (env.AI) {

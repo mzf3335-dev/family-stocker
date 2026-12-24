@@ -84,6 +84,13 @@ export async function hashToken(token) {
 
 // Parse the vision model's reply into {name_zh, name_en, expiry}; nulls when
 // unreadable. Never invents: invalid expiry formats become null.
+export function fixExpiryYear(v) {
+  const [y, m, d] = v.split("-").map(Number);
+  if (y >= 2026) return v;
+  // e.g. 2016-01-27 was probably printed 27.01.16 = 2027-01-16 (YY.MM.DD)
+  const alt = `20${String(d).padStart(2, "0")}-${String(m).padStart(2, "0")}-${String(y % 100).padStart(2, "0")}`;
+  return isValidDateString(alt) && Number(alt.slice(0, 4)) >= 2026 ? alt : v;
+}
 export function parseRecognition(text) {
   const empty = { name_zh: null, name_en: null, expiry: null };
   if (!text) return empty;
@@ -96,6 +103,7 @@ export function parseRecognition(text) {
   return {
     name_zh: clean(obj.name_zh),
     name_en: clean(obj.name_en),
-    expiry: expiry && isValidDateString(expiry) ? expiry : null,
+    expiry: expiry && isValidDateString(expiry) ? fixExpiryYear(expiry) : null,
+    date_type: obj.date_type === "best_before" ? "best_before" : "expiry",
   };
 }

@@ -94,3 +94,4 @@ input, select { border-color:#dde3dd; border-radius:12px; }
 .badge.qty { background:#eef0ee; color:#444; font-weight:600; }
 .dtype { background:#eef0ee; color:#555; }
 .dtype.active { background:#14532d; color:#fff; }
+.msg.hint { color:#666; margin:6px 0 0; }

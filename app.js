@@ -16,7 +16,7 @@ const STRINGS = {
     searchPh: "搜尋物品…", filter: "篩選", all: "全部", nonFinished: "未完成", finished: "已完成",
     finishedBtn: "已完成", restoreBtn: "還原", editBtn: "修改", deleteBtn: "刪除",
     deleteConfirm: "確定刪除呢件物品？",
-    nameZh: "中文名稱", nameEn: "英文名稱", expiry: "到期日", quantity: "數量", dateType: "日期類型", expiryType: "過期日", bestBeforeType: "最佳日期 (Best Before)", expired: "已過期", pastBest: "已過最佳日期", soonExpiry: "即將過期", soonBest: "即將到最佳日期",
+    nameZh: "中文名稱", nameEn: "英文名稱", expiry: "到期日", quantity: "數量", dateType: "日期類型", dateHint: "只打數字，自動加「-」：例如打 20271101 → 2027-11-01", expiryType: "過期日", bestBeforeType: "最佳日期 (Best Before)", expired: "已過期", pastBest: "已過最佳日期", soonExpiry: "即將過期", soonBest: "即將到最佳日期",
     saveBtn: "儲存", cancelBtn: "取消", backBtn: "返回",
     photoLabel: "影相或上傳圖片（1–2張）", takePhotoBtn: "📷 影相", uploadPhotoBtn: "🖼 上傳圖片",
     recognizeBtn: "識別", recognizing: "識別緊…",
@@ -42,7 +42,7 @@ const STRINGS = {
     searchPh: "Search items…", filter: "Filter", all: "All", nonFinished: "Non-finished", finished: "Finished",
     finishedBtn: "Finished", restoreBtn: "Restore", editBtn: "Edit", deleteBtn: "Delete",
     deleteConfirm: "Delete this item?",
-    nameZh: "Chinese name", nameEn: "English name", expiry: "Expiry date", quantity: "Quantity", dateType: "Date type", expiryType: "Expiry", bestBeforeType: "Best Before", expired: "Expired", pastBest: "Past best before", soonExpiry: "Expiring soon", soonBest: "Best before soon",
+    nameZh: "Chinese name", nameEn: "English name", expiry: "Expiry date", quantity: "Quantity", dateType: "Date type", dateHint: "Type digits only, hyphens added automatically: 20271101 → 2027-11-01", expiryType: "Expiry", bestBeforeType: "Best Before", expired: "Expired", pastBest: "Past best before", soonExpiry: "Expiring soon", soonBest: "Best before soon",
     saveBtn: "Save", cancelBtn: "Cancel", backBtn: "Back",
     photoLabel: "Take or upload photos (1–2)", takePhotoBtn: "📷 Take photo", uploadPhotoBtn: "🖼 Upload image",
     recognizeBtn: "Recognize", recognizing: "Recognizing…",
@@ -355,6 +355,7 @@ function renderForm() {
       <button type="button" class="mid-btn dtype${v.date_type === "best_before" ? " active" : ""}" data-dtype="best_before">${esc(t().bestBeforeType)}</button>
     </div>
     <label>${esc(t().expiry)} (yyyy-MM-dd)</label><input id="fExpiry" type="text" inputmode="numeric" placeholder="yyyy-MM-dd" value="${esc(v.expiry)}">
+    <div class="msg hint">${esc(t().dateHint)}</div>
     <div class="msg error" id="formMsg">${esc(formMsg)}</div>
     <div class="row">
       <button class="big-btn btn-save" id="saveBtn">${esc(t().saveBtn)}</button>

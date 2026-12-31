@@ -30,6 +30,8 @@ const STRINGS = {
     reminderWindows: "到期前幾多日提醒", aiUsage: (n) => `AI 識別：今日已用 ${n} 次（免費額度每日 10,000 neurons，香港時間朝早 8 點重置；每次識別約用幾百 neurons）`, dailyTime: "每日提醒時間",
     windowLabel: (d) => (d === 0 ? "到期當日" : `到期前${d}日`),
     noReminders: "冇即將到期嘅物品", saved: "已儲存",
+    saving: "儲存緊…請等一等，唔好重複㩒", saveFail: "儲存失敗，請檢查網絡再試一次。資料仲喺度，冇唔見。",
+    deleting: "刪除緊…", updating: "更新緊…",
     passcodeNote: "家庭密碼由管理員預設，唔可以喺 app 入面更改。",
   },
   en: {
@@ -56,6 +58,8 @@ const STRINGS = {
     reminderWindows: "Remind me before expiry", aiUsage: (n) => `AI recognition: ${n} uses today (free quota 10,000 neurons/day, resets 08:00 HKT; each use is a few hundred neurons)`, dailyTime: "Daily reminder time",
     windowLabel: (d) => (d === 0 ? "On expiry day" : `${d} days before`),
     noReminders: "Nothing expiring soon", saved: "Saved",
+    saving: "Saving… please wait, do not tap again", saveFail: "Save failed. Check your connection and try again. Your entries are still here.",
+    deleting: "Deleting…", updating: "Updating…",
     passcodeNote: "The family passcode is preset by the admin and cannot be changed inside the app.",
   },
 };
@@ -79,6 +83,28 @@ let reminderGroups = null;
 const $app = document.getElementById("app");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+/* ---------- Loading overlay: immediate feedback for every slow action,
+   and it blocks taps so a slow save cannot be submitted twice. ---------- */
+let loadingCount = 0;
+function showLoading(text) {
+  loadingCount += 1;
+  let el = document.getElementById("loadingOverlay");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "loadingOverlay";
+    el.className = "loading-overlay";
+    el.setAttribute("role", "status");
+    el.setAttribute("aria-live", "polite");
+    el.innerHTML = `<div class="loading-card"><div class="spinner"></div><div class="loading-text"></div></div>`;
+    document.body.appendChild(el);
+  }
+  el.querySelector(".loading-text").textContent = text || t().loading;
+}
+function hideLoading() {
+  loadingCount = Math.max(0, loadingCount - 1);
+  if (loadingCount === 0) document.getElementById("loadingOverlay")?.remove();
+}
 
 async function api(path, options = {}) {
   const res = await fetch(API + path, {
@@ -185,21 +211,35 @@ async function renderLock() {
     if (isSetup && p1 !== document.getElementById("pass2").value) {
       msg.textContent = t().passcodeMismatch; return;
     }
-    const { ok, data: d } = await api(isSetup ? "/api/setup" : "/api/unlock", {
-      method: "POST", body: JSON.stringify({ passcode: p1 }),
-    });
-    if (!ok || !d.token) { msg.textContent = t().wrongPasscode; return; }
-    token = d.token; localStorage.setItem("fs_token", token);
-    view = "inventory"; await loadItems();
+    showLoading(t().loading);
+    try {
+      const { ok, data: d } = await api(isSetup ? "/api/setup" : "/api/unlock", {
+        method: "POST", body: JSON.stringify({ passcode: p1 }),
+      });
+      if (!ok || !d.token) { msg.textContent = t().wrongPasscode; return; }
+      token = d.token; localStorage.setItem("fs_token", token);
+      view = "inventory"; await loadItems();
+    } catch {
+      msg.textContent = t().loadFail;
+    } finally {
+      hideLoading();
+    }
   };
 }
 
 /* ---------- Inventory (family view) ---------- */
 async function loadItems() {
-  const { ok, data } = await api("/api/items");
-  if (!ok) { $app.innerHTML = `<div class="empty">${esc(t().loadFail)}</div>`; return; }
-  items = data.items; todayStr = data.today || todayStr;
-  render();
+  showLoading(t().loading);
+  try {
+    const { ok, data } = await api("/api/items");
+    if (!ok) { $app.innerHTML = `<div class="empty">${esc(t().loadFail)}</div>`; return; }
+    items = data.items; todayStr = data.today || todayStr;
+    render();
+  } catch {
+    $app.innerHTML = `<div class="empty">${esc(t().loadFail)}</div>`;
+  } finally {
+    hideLoading();
+  }
 }
 function visibleItems() {
   return items.filter((i) => {
@@ -244,10 +284,19 @@ function renderInventory() {
   document.querySelectorAll("[data-fin]").forEach((b) => {
     b.onclick = async () => {
       const item = items.find((i) => i.id === Number(b.dataset.fin));
-      await api(`/api/items/${item.id}/finished`, {
-        method: "POST", body: JSON.stringify({ finished: !item.finished }),
-      });
-      await loadItems();
+      showLoading(t().updating);
+      try {
+        const { ok } = await api(`/api/items/${item.id}/finished`, {
+          method: "POST", body: JSON.stringify({ finished: !item.finished }),
+        });
+        if (!ok) throw new Error("update failed");
+        item.finished = !item.finished;
+        renderInventory();
+      } catch {
+        alert(t().saveFail);
+      } finally {
+        hideLoading();
+      }
     };
   });
   document.querySelectorAll("[data-edit]").forEach((b) => {
@@ -256,8 +305,17 @@ function renderInventory() {
   document.querySelectorAll("[data-del]").forEach((b) => {
     b.onclick = async () => {
       if (!confirm(t().deleteConfirm)) return;
-      await api(`/api/items/${b.dataset.del}`, { method: "DELETE" });
-      await loadItems();
+      showLoading(t().deleting);
+      try {
+        const { ok } = await api(`/api/items/${b.dataset.del}`, { method: "DELETE" });
+        if (!ok) throw new Error("delete failed");
+        items = items.filter((i) => i.id !== Number(b.dataset.del));
+        renderInventory();
+      } catch {
+        alert(t().saveFail);
+      } finally {
+        hideLoading();
+      }
     };
   });
   document.querySelectorAll("[data-card]").forEach((c) => {
@@ -389,9 +447,14 @@ function renderForm() {
   document.getElementById("recognizeBtn").onclick = async () => {
     const btn = document.getElementById("recognizeBtn");
     btn.disabled = true; btn.textContent = t().recognizing;
-    const { ok, data } = await api("/api/recognize", {
-      method: "POST", body: JSON.stringify({ images: photoDataUrls }),
-    });
+    showLoading(t().recognizing);
+    let ok = false, data = {};
+    try {
+      ({ ok, data } = await api("/api/recognize", {
+        method: "POST", body: JSON.stringify({ images: photoDataUrls }),
+      }));
+    } catch { /* handled below as recognizeFail */ }
+    hideLoading();
     keepFormValues();
     if (!ok || (!data.name_zh && !data.name_en && !data.expiry)) {
       formMsg = t().recognizeFail;
@@ -404,20 +467,43 @@ function renderForm() {
     renderForm();
   };
   document.getElementById("saveBtn").onclick = async () => {
-    const payload = {
+    const fields = {
       name_zh: document.getElementById("fZh").value.trim(),
       name_en: document.getElementById("fEn").value.trim(),
       expiry: document.getElementById("fExpiry").value.trim(),
-      photos: await Promise.all(photoDataUrls.map(toStoragePhoto)),
       quantity: parseInt(document.getElementById("fQty").value, 10) || 1,
       date_type: formDateType,
     };
-    if (!payload.name_zh && !payload.name_en) { formMsg = t().nameRequired; keepFormValues(payload); renderForm(); return; }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(payload.expiry)) { formMsg = t().expiryInvalid; keepFormValues(payload); renderForm(); return; }
-    const { ok } = editing && editing.id
-      ? await api(`/api/items/${editing.id}`, { method: "PUT", body: JSON.stringify(payload) })
-      : await api("/api/items", { method: "POST", body: JSON.stringify(payload) });
-    if (ok) { view = "inventory"; editing = null; await loadItems(); }
+    if (!fields.name_zh && !fields.name_en) { formMsg = t().nameRequired; keepFormValues(fields); renderForm(); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fields.expiry)) { formMsg = t().expiryInvalid; keepFormValues(fields); renderForm(); return; }
+    // Feedback first, before any slow photo processing or network call.
+    const saveBtn = document.getElementById("saveBtn");
+    saveBtn.disabled = true;
+    saveBtn.innerHTML = `<span class="spinner-inline"></span>${esc(t().saving)}`;
+    document.getElementById("cancelBtn").disabled = true;
+    showLoading(t().saving);
+    try {
+      const payload = { ...fields, photos: await Promise.all(photoDataUrls.map(toStoragePhoto)) };
+      const editingId = editing && editing.id ? editing.id : null;
+      const { ok, data } = editingId
+        ? await api(`/api/items/${editingId}`, { method: "PUT", body: JSON.stringify(payload) })
+        : await api("/api/items", { method: "POST", body: JSON.stringify(payload) });
+      if (!ok) throw new Error("save failed");
+      // Update the list locally instead of re-downloading every item + photo.
+      const savedItem = { ...fields, id: editingId || data.id, finished: editing ? !!editing.finished : false, photos: payload.photos };
+      items = editingId
+        ? items.map((i) => (i.id === editingId ? { ...i, ...savedItem } : i))
+        : [...items, savedItem];
+      items.sort((a, b) => a.expiry.localeCompare(b.expiry) || a.id - b.id);
+      view = "inventory"; editing = null; formMsg = "";
+      renderInventory();
+    } catch {
+      formMsg = t().saveFail;
+      keepFormValues(fields);
+      renderForm();
+    } finally {
+      hideLoading();
+    }
   };
   document.getElementById("cancelBtn").onclick = () => { view = "inventory"; editing = null; render(); };
 }
@@ -470,10 +556,17 @@ function shrinkImage(file) {
 
 /* ---------- Admin: reminders + settings (no extra password) ---------- */
 async function loadAdmin() {
-  const [s, r] = await Promise.all([api("/api/settings"), api("/api/reminders")]);
-  if (s.ok) settings = s.data;
-  if (r.ok) { reminderGroups = r.data.groups; todayStr = r.data.today || todayStr; }
-  render();
+  showLoading(t().loading);
+  try {
+    const [s, r] = await Promise.all([api("/api/settings"), api("/api/reminders")]);
+    if (s.ok) settings = s.data;
+    if (r.ok) { reminderGroups = r.data.groups; todayStr = r.data.today || todayStr; }
+    render();
+  } catch {
+    render();
+  } finally {
+    hideLoading();
+  }
 }
 function renderAdmin() {
   const groups = reminderGroups || { expired: [], byWindow: {} };
@@ -514,11 +607,19 @@ function renderAdmin() {
   document.getElementById("exitAdmin").onclick = async () => { view = "inventory"; await loadItems(); };
   document.getElementById("saveSettings").onclick = async () => {
     const days = [...document.querySelectorAll("[data-win]:checked")].map((c) => Number(c.dataset.win));
-    const { ok, data } = await api("/api/settings", {
-      method: "PUT",
-      body: JSON.stringify({ reminder_days: days, daily_time: document.getElementById("dailyTime").value }),
-    });
-    if (ok) { settings = data; await loadAdmin(); document.getElementById("setMsg").textContent = t().saved; }
+    showLoading(t().saving);
+    try {
+      const { ok, data } = await api("/api/settings", {
+        method: "PUT",
+        body: JSON.stringify({ reminder_days: days, daily_time: document.getElementById("dailyTime").value }),
+      });
+      if (!ok) throw new Error("settings save failed");
+      settings = data; await loadAdmin(); document.getElementById("setMsg").textContent = t().saved;
+    } catch {
+      document.getElementById("setMsg").textContent = t().saveFail;
+    } finally {
+      hideLoading();
+    }
   };
 }
 
